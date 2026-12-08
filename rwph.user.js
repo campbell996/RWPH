@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.671
+// @version      1.1.674
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -12946,20 +12946,162 @@
 
   // v1.1.662: native item-page selectors verified against FF Scouter V2 OD Insurance
   // (Greasy Fork 535292). Independent implementation; only one native action per user click.
+  function rwphLicenceInventoryRoot() {
+    return document.querySelector('#mainContainer')||document.querySelector('[class*="content-wrapper"]')||
+      document.querySelector('main')||document.querySelector('#content')||document.body;
+  }
+
+  const RWPH_XANAX_LIST_V1673='.items-cont,.itemsList';
+  const RWPH_INVENTORY_ITEM = 'li[data-item],li[data-item-id],div[data-item],div[data-item-id]';
+  const RWPH_GRID_ACTION_OWNER = 'li[data-action][data-id],li.send[data-id]';
+  const RWPH_GRID_XANAX_SEND = 'li[data-action="send"][data-id="206"] .option-send,li.send[data-id="206"] .option-send';
+  function rwphInventoryRowsV1673(){
+    const root=rwphLicenceInventoryRoot();
+    return Array.from(root.querySelectorAll(`:is(${RWPH_XANAX_LIST_V1673}) > :is(${RWPH_INVENTORY_ITEM})`))
+      .filter(el=>!el.matches('li.thumbnail-actions')&&!el.closest('#rwph-inline-slot'));
+  }
+  function rwphInventoryItemId(item){
+    return item.dataset.item ?? item.dataset.itemId;
+  }
+  function rwphXanaxRowV1672(){
+    const rows=rwphInventoryRowsV1673().filter(el=>rwphInventoryItemId(el)==='206'&&rwphSendHelperVisible(el));
+    return rows.length===1?rows[0]:null;
+  }
+  function rwphXanaxCompactV1673(row){
+    if(!row?.parentElement)return false;
+    if(row.closest('.items-wrap.thumbnails'))return true;
+    const w=row.parentElement.getBoundingClientRect().width;
+    const header=row.querySelector(':scope > .title-wrap');
+    const widths=[row,header].filter(rwphSendHelperVisible).map(el=>el.getBoundingClientRect().width);
+    return w>0&&widths.some(width=>width>0&&width<w*.7);
+  }
+  function rwphXanaxGridRows(row){
+    const list = row?.parentElement;
+    return list?.matches(RWPH_XANAX_LIST_V1673)
+      ? Array.from(list.querySelectorAll(':scope > li.thumbnail-actions'))
+      : [];
+  }
+  function rwphXanaxGridForms(shared){
+    // The thumbnail view moves actions out of the tile and reuses the same
+    // row for other items. Resolve the current item from native IDs each time.
+    const ids = [shared.dataset.item, shared.dataset.id,
+      ...Array.from(shared.querySelectorAll(RWPH_GRID_ACTION_OWNER), el => el.dataset.id)].filter(Boolean);
+    return Array.from(shared.querySelectorAll('.send-act')).filter(panel => {
+      const action = panel.closest(RWPH_GRID_ACTION_OWNER);
+      if(action && shared.contains(action) && action.dataset.id !== '206')return false;
+      const itemFields = Array.from(panel.querySelectorAll('form input[name="itemID" i]'));
+      if(itemFields.length)return itemFields.every(field => field.value === '206');
+      if(action && shared.contains(action))return action.dataset.id === '206';
+      return ids.length > 0 && ids.every(id => id === '206');
+    });
+  }
+  function rwphXanaxScopesV1673(row,includeHidden=false){
+    if(!row)return [];
+    const scopes=[row];
+    // Accept a separate native detail panel only if the exact Xanax tile controls it.
+    const owner=row.closest('#drugs-items,#category-wrap,.main-items-cont-wrap,.items-wrap')||row.parentElement;
+    const headers=Array.from(row.querySelectorAll(':is(.title-wrap,button,a,[role="button"],[role="tab"])[aria-controls]'))
+      .filter(el=>!el.closest('li[data-action],.cont-wrap,.send-act'));
+    if(row.hasAttribute('aria-controls'))headers.push(row);
+    for(const header of headers){
+      const id=String(header.getAttribute('aria-controls')||'').trim();
+      if(!id||/\s/.test(id))continue;
+      const panel=document.getElementById(id);
+      if(!panel||row.contains(panel)||panel.contains(row)||!owner.contains(panel)||panel.closest('#rwph-inline-slot')||(!includeHidden&&!rwphSendHelperVisible(panel)))continue;
+      const other=panel.closest(RWPH_INVENTORY_ITEM);
+      if(other&&other!==row&&rwphInventoryItemId(other)!=='206')continue;
+      if(Array.from(panel.querySelectorAll(RWPH_INVENTORY_ITEM)).some(el=>rwphInventoryItemId(el)!=='206'))continue;
+      if(!scopes.includes(panel))scopes.push(panel);
+    }
+    for(const shared of rwphXanaxGridRows(row)){
+      for(const panel of rwphXanaxGridForms(shared)){
+        if((includeHidden||rwphSendHelperVisible(panel))&&!scopes.includes(panel))scopes.push(panel);
+      }
+    }
+    return scopes;
+  }
+  function rwphXanaxControlsV1673(row,selector){
+    return [...new Set(rwphXanaxScopesV1673(row).flatMap(scope=>[...(scope.matches(selector)?[scope]:[]),...scope.querySelectorAll(selector)]))].filter(el=>rwphSendHelperVisible(el)&&!el.closest('#rwph-inline-slot'));
+  }
+  function rwphXanaxSendV1673(row){
+    const direct = rwphXanaxControlsV1673(row,'li[data-action="send"] button.option-send,button.option-send[aria-label="Send Xanax" i]');
+    const grid = rwphXanaxGridRows(row).flatMap(shared => Array.from(shared.querySelectorAll(RWPH_GRID_XANAX_SEND)))
+      .filter(el => el.matches('button,a,[role="button"]') && rwphSendHelperVisible(el) && !el.closest('.send-act,#rwph-inline-slot'));
+    return [...new Set([...direct,...grid])];
+  }
+  function rwphXanaxOpenTargetV1673(row){
+    const usable=el=>!!el&&rwphSendHelperVisible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&!el.closest('li[data-action],.cont-wrap,.send-act,#rwph-inline-slot');
+    const gridOptions = Array.from(row.querySelectorAll('button.item-options')).filter(rwphSendHelperVisible);
+    if(gridOptions.length){
+      const alreadyOpen = rwphXanaxGridRows(row).some(shared => rwphSendHelperVisible(shared) &&
+        (shared.dataset.item === '206' || shared.dataset.id === '206' ||
+          Array.from(shared.querySelectorAll(RWPH_GRID_ACTION_OWNER)).some(el => el.dataset.id === '206' && rwphSendHelperVisible(el))));
+      return gridOptions.length === 1 && usable(gridOptions[0]) && !alreadyOpen && gridOptions[0].getAttribute('aria-expanded') !== 'true' ? gridOptions[0] : null;
+    }
+    const accordion=row.querySelector(':scope > .cont-wrap');
+    const header=row.querySelector(':scope > .title-wrap');
+    const expanded = row.getAttribute('aria-expanded') === 'true' ||
+      Array.from(row.querySelectorAll('[aria-expanded="true"]')).some(usable) || rwphSendHelperVisible(accordion);
+    if(expanded)return null;
+    const toggles = Array.from(row.querySelectorAll(':is(button,a,[role="button"],[role="tab"])[aria-expanded="false"][aria-controls]')).filter(usable);
+    if(row.matches('[role="button"][aria-expanded="false"][aria-controls]') && usable(row))toggles.push(row);
+    if(toggles.length)return toggles.length === 1 ? toggles[0] : null;
+    if(usable(header)&&header.getAttribute('aria-expanded')==='false')return header;
+    if(accordion&&!rwphSendHelperVisible(accordion)&&usable(header)&&header.getAttribute('aria-expanded')!=='true'&&header.matches('.ui-accordion-header,[role="tab"],[aria-expanded]'))return header;
+    if(!rwphXanaxCompactV1673(row))return null;
+    // The compact header may be only an image and quantity, without accordion classes.
+    if(usable(header)&&header.getAttribute('aria-expanded')!=='true')return header;
+    const toggle=Array.from(row.querySelectorAll(':scope > [role="button"][aria-expanded="false"],:scope > button[aria-expanded="false"],:scope > .img-wrap,:scope > .image-wrap,:scope > .item-image,:scope > .item-wrap')).filter(usable);
+    if(toggle.length===1)return toggle[0];
+    // Exact native item identity plus visible Xanax image, never a generic action icon.
+    const images=Array.from(row.querySelectorAll('img[alt="Xanax" i],img[src*="/images/items/206/"]')).filter(usable);
+    return images.length===1?images[0]:null;
+  }
+
+  function rwphLicenceMissingXanaxV1672(){
+    const root=rwphLicenceInventoryRoot();
+    const filtered=Array.from(root.querySelectorAll('input[type="search"],input[placeholder*="search" i]')).some(el=>!el.closest('#rwph-inline-slot')&&rwphSendHelperVisible(el)&&String(el.value||'').trim());
+    if(filtered)return 'Clear the Torn item search, then check for Xanax again.';
+    // A hidden or duplicate Xanax row is not evidence that the player owns none.
+    const rows = rwphInventoryRowsV1673();
+    if(rows.some(el=>rwphInventoryItemId(el)==='206'))return '';
+    const tab=document.querySelector('li[data-type="Drug"]');
+    const drugs=document.querySelector('#drugs-items');
+    const missing='No Xanax found in your items. You need Xanax to purchase or extend this licence.';
+    if(drugs&&(drugs.matches('[aria-busy="true"]')||Array.from(drugs.querySelectorAll('[aria-busy="true"],.ajax-loading,.loading,.loader,.spinner')).some(rwphSendHelperVisible)))return '';
+    if(tab?.matches('.no-items')&&rwphSendHelperVisible(tab))return missing;
+    const lists=Array.from(drugs?.matches(RWPH_XANAX_LIST_V1673)?[drugs]:(drugs?.querySelectorAll(RWPH_XANAX_LIST_V1673)||[])).filter(rwphSendHelperVisible);
+    // The native category may not have an ID in some layouts; require a selected Drugs heading.
+    if(!lists.length){
+      const heading=Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,[role="heading"],[class*="title" i]')).find(el=>!el.closest('#rwph-inline-slot')&&rwphSendHelperVisible(el)&&/^your items\s*[-–—:]\s*drugs$/i.test(String(el.textContent||'').trim()));
+      if(heading)lists.push(...Array.from(root.querySelectorAll(RWPH_XANAX_LIST_V1673)).filter(rwphSendHelperVisible));
+    }
+    if(lists.length===1&&rows.some(el=>el.parentElement===lists[0]&&rwphSendHelperVisible(el)))return missing;
+    if(drugs&&rwphSendHelperVisible(drugs)&&/^(?:you (?:have|own) no (?:items|drugs)(?: in this category)?|no (?:items|drugs)(?: found| in this category)?)[.!]?$/i.test(String(drugs.textContent||'').trim()))return missing;
+    return '';
+  }
   function rwphLicenceNativeSituationV1662(state, action) {
     const out=(target=null, phase='', reason='')=>({target,phase,reason});
     const shown=el=>!!el?.isConnected && rwphSendHelperVisible(el) && !el.closest('#rwph-xanax-send-status,#rwph-inline-slot') && !el.disabled && el.getAttribute('aria-disabled')!=='true';
     const one=(scope,sel)=>{const all=Array.from(scope?.querySelectorAll(sel)||[]).filter(shown);return all.length===1?all[0]:null;};
-    const row=one(document,'ul.items-cont > li[data-item="206"][data-rowkey],ul.items-cont > li[data-item="206"]');
-    if(Array.from(document.querySelectorAll('ul.items-cont > li:not([data-item="206"]) .send-act')).some(shown))return out(null,'','Close the other item\u2019s send form first.');
+    const row=rwphXanaxRowV1672();
+    const otherForm = rwphInventoryRowsV1673().some(el=>rwphInventoryItemId(el)!=='206'&&Array.from(el.querySelectorAll('.send-act')).some(shown)) ||
+      rwphXanaxGridRows(row).some(shared => {
+        const owned = rwphXanaxGridForms(shared);
+        return Array.from(shared.querySelectorAll('.send-act')).some(panel => shown(panel) && panel.querySelector('form') && !owned.includes(panel));
+      });
+    if(otherForm)return out(null,'','Close the other item\u2019s send form first.');
     if(!row){
       const tab=document.querySelector('li[data-type="Drug"]');
+      if(action==='open-send'){const missing=rwphLicenceMissingXanaxV1672();if(missing)return out(null,'',missing);}
       if(action==='open-send' && tab && !tab.matches('.ui-state-disabled,.no-items') && !shown(document.querySelector('#drugs-items'))){
         const link=one(tab,'a.drugs-category-icon');if(link)return out(link,'drugs');
       }
       return out(null,'','Open Drugs and locate your Xanax row first.');
     }
-    const panel=one(row,'.send-act');
+    const panels=rwphXanaxControlsV1673(row,'.send-act').filter(shown);
+    if(panels.length>1)return out(null,'','More than one Xanax send form is open. Close the extra form first.');
+    const panel=panels.length===1?panels[0]:null;
     const form=one(panel,'form:not([data-confirm="1"])');
     const confirm=one(panel,'form[data-confirm="1"]');
     const number=v=>/^\d[\d,]*$/.test(String(v??'').trim())?Number(String(v).replace(/,/g,'')):NaN;
@@ -12968,13 +13110,18 @@
     if(action==='open-send'){
       if(form&&!confirm)return out(null,'ready');
       if(panel)return out(null,'','Close the existing Xanax confirmation or result first.');
-      const count=row.querySelector('.item-amount');
-      if(count&&Number.isFinite(number(count.textContent))&&number(count.textContent)<expected)return out(null,'','Not enough Xanax for the selected licence.');
-      const direct=one(row,'li[data-action="send"] button.option-send');
-      if(direct)return out(direct,'open-send');
-      const accordion=row.querySelector(':scope > .cont-wrap.ui-accordion-content');
-      if(accordion&&!shown(accordion))return out(one(row,':scope > .title-wrap.ui-accordion-header'),'row','Open the Xanax row first.');
-      return out(one(row,'li[data-action="send"] button.option-send'),'open-send','The Xanax send icon is unavailable.');
+      const parseQty=v=>number(String(v??'').trim().replace(/^[x×]\s*/i,''));
+      const qtyEls=Array.from(row.querySelectorAll('.item-amount,.b-item-amount,.item-qty')).filter(el=>!el.closest('.send-act'));
+      const displayed=qtyEls.filter(rwphSendHelperVisible);
+      const counts=(displayed.length?displayed:qtyEls).map(el=>parseQty(el.textContent)).filter(Number.isFinite);
+      if(!counts.length){for(const attr of ['data-qty','data-amount']){const q=parseQty(row.getAttribute(attr));if(Number.isFinite(q))counts.push(q);}}
+      if(counts.some(q=>q<expected))return out(null,'','Not enough Xanax for the selected licence.');
+      const direct=rwphXanaxSendV1673(row).filter(shown);
+      if(direct.length===1)return out(direct[0],'open-send');
+      if(direct.length>1)return out(null,'','More than one Xanax send icon is visible. Close the extra item view first.');
+      const opener=rwphXanaxOpenTargetV1673(row);
+      if(shown(opener))return out(opener,'row');
+      return out(null,'','The Xanax send icon is unavailable. Open the Xanax item manually, then try again.');
     }
     if(action==='open-message'){
       if(!form||confirm)return out(null,'','Open the Xanax send form first.');
@@ -13001,9 +13148,9 @@
   }
   function rwphLicenceNativeControlV1661(state,action){return rwphLicenceNativeSituationV1662(state,action).target;}
   function rwphLicenceNativeFormV1662(){
-    const rows=Array.from(document.querySelectorAll('ul.items-cont > li[data-item="206"]')).filter(rwphSendHelperVisible);
-    if(rows.length!==1)return null;
-    const forms=Array.from(rows[0].querySelectorAll('.send-act form:not([data-confirm="1"])')).filter(rwphSendHelperVisible);
+    const row=rwphXanaxRowV1672();
+    if(!row)return null;
+    const forms=rwphXanaxControlsV1673(row,'.send-act form:not([data-confirm="1"])');
     return forms.length===1?forms[0]:null;
   }
   function rwphLicenceSubmissionLockedV1661(state) {
@@ -13086,7 +13233,7 @@
       return `<div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="${page}">
         <div class="rwph-xanax-wizard-progress">Step ${sending?3:6} of 8 · ${label}</div>
         <div class="rwph-xanax-wizard-card"><div class="rwph-xanax-wizard-heading">${label}</div>
-        <div class="rwph-xanax-wizard-copy">${sending?'If Drugs or the narrow Xanax row is closed, the button opens it first. Press again to open Send this item.':'Open the message field in the Xanax send form.'} Press the action button to open the matching Torn control and continue automatically when ready. If it cannot be found, open it manually, then press the action button again.</div></div>
+        <div class="rwph-xanax-wizard-copy" ${sending?'data-rwph-xanax-open-hint role="status"':''}>${sending?'If Drugs or the Xanax item is closed, the button opens it first. Press again to open Send this item.':'Open the message field in the Xanax send form.'} Press the action button to open the matching Torn control and continue automatically when ready. If it cannot be found, open it manually, then press the action button again.</div></div>
         ${actionNav(page,label)}</div>`;
     }
 
@@ -13468,7 +13615,11 @@
         if(action==='send')state.sendRequested=true;
         if(native)native.click(); // one native click; never chain another action
         if(situation.phase==='drugs'||situation.phase==='row'){
-          notify(situation.phase==='drugs'?'Drugs opened. Press Open Xanax again when the list loads.':'Xanax row opened. Press Open Xanax again to open its send form.','info','RWPH Licence Payment Wizard');return;
+          const hint = box.querySelector('[data-rwph-xanax-open-hint]');
+          if(hint)hint.textContent = situation.phase==='drugs'
+            ? 'Drugs opened. Press Open Xanax again when your items load.'
+            : 'Xanax options opened. Press Open Xanax again to open its send form.';
+          return;
         }
         if(action==='open-send'||action==='open-message'){
           if(!state.setupPreview&&situation.phase!=='ready'){

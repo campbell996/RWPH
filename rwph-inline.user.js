@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper — Inline UI
 // @namespace    RankedWarPayoutHelper.InlineUI
 // @author       Evil_Panda_420
-// @version      1.1.673
+// @version      1.1.674
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -196,38 +196,72 @@
   }
   // v1.1.672: move the existing workspace (not a cloned wizard) above the native Xanax item.
   // v1.1.673: support both Torn inventory list rows and compact image tiles.
-  const RWPH_XANAX_LIST_V1673='ul.items-cont,ul.itemsList';
+  const RWPH_XANAX_LIST_V1673='.items-cont,.itemsList';
+  const RWPH_INVENTORY_ITEM = 'li[data-item],li[data-item-id],div[data-item],div[data-item-id]';
+  const RWPH_GRID_ACTION_OWNER = 'li[data-action][data-id],li.send[data-id]';
+  const RWPH_GRID_XANAX_SEND = 'li[data-action="send"][data-id="206"] .option-send,li.send[data-id="206"] .option-send';
   function rwphInlineInventoryRowsV1673(){
     const root=rwphInline649Root();
-    return Array.from(root.querySelectorAll('ul.items-cont > li[data-item],ul.itemsList > li[data-item]')).filter(el=>!el.closest('#rwph-inline-slot'));
+    return Array.from(root.querySelectorAll(`:is(${RWPH_XANAX_LIST_V1673}) > :is(${RWPH_INVENTORY_ITEM})`))
+      .filter(el=>!el.matches('li.thumbnail-actions')&&!el.closest('#rwph-inline-slot'));
+  }
+  function rwphInlineInventoryItemId(item){
+    return item.dataset.item ?? item.dataset.itemId;
   }
   function rwphInlineXanaxRowV1672(){
-    const rows=rwphInlineInventoryRowsV1673().filter(el=>el.dataset.item==='206'&&rwphSendHelperVisible(el));
+    const rows=rwphInlineInventoryRowsV1673().filter(el=>rwphInlineInventoryItemId(el)==='206'&&rwphSendHelperVisible(el));
     return rows.length===1?rows[0]:null;
   }
   function rwphInlineXanaxCompactV1673(row){
     if(!row?.parentElement)return false;
+    if(row.closest('.items-wrap.thumbnails'))return true;
     const w=row.parentElement.getBoundingClientRect().width;
     const header=row.querySelector(':scope > .title-wrap');
     const widths=[row,header].filter(rwphSendHelperVisible).map(el=>el.getBoundingClientRect().width);
     return w>0&&widths.some(width=>width>0&&width<w*.7);
+  }
+  function rwphInlineXanaxGridRows(row){
+    const list = row?.parentElement;
+    return list?.matches(RWPH_XANAX_LIST_V1673)
+      ? Array.from(list.querySelectorAll(':scope > li.thumbnail-actions'))
+      : [];
+  }
+  function rwphInlineXanaxGridForms(shared){
+    // The thumbnail view moves actions out of the tile and reuses the same
+    // row for other items. Resolve the current item from native IDs each time.
+    const ids = [shared.dataset.item, shared.dataset.id,
+      ...Array.from(shared.querySelectorAll(RWPH_GRID_ACTION_OWNER), el => el.dataset.id)].filter(Boolean);
+    return Array.from(shared.querySelectorAll('.send-act')).filter(panel => {
+      const action = panel.closest(RWPH_GRID_ACTION_OWNER);
+      if(action && shared.contains(action) && action.dataset.id !== '206')return false;
+      const itemFields = Array.from(panel.querySelectorAll('form input[name="itemID" i]'));
+      if(itemFields.length)return itemFields.every(field => field.value === '206');
+      if(action && shared.contains(action))return action.dataset.id === '206';
+      return ids.length > 0 && ids.every(id => id === '206');
+    });
   }
   function rwphInlineXanaxScopesV1673(row,includeHidden=false){
     if(!row)return [];
     const scopes=[row];
     // Accept a separate native detail panel only if the exact Xanax tile controls it.
     const owner=row.closest('#drugs-items,#category-wrap,.main-items-cont-wrap,.items-wrap')||row.parentElement;
-    const headers=Array.from(row.querySelectorAll(':scope > .title-wrap[aria-controls],:scope > [role="button"][aria-controls],:scope > button[aria-controls]'));
+    const headers=Array.from(row.querySelectorAll(':is(.title-wrap,button,a,[role="button"],[role="tab"])[aria-controls]'))
+      .filter(el=>!el.closest('li[data-action],.cont-wrap,.send-act'));
     if(row.hasAttribute('aria-controls'))headers.push(row);
     for(const header of headers){
       const id=String(header.getAttribute('aria-controls')||'').trim();
       if(!id||/\s/.test(id))continue;
       const panel=document.getElementById(id);
       if(!panel||row.contains(panel)||panel.contains(row)||!owner.contains(panel)||panel.closest('#rwph-inline-slot')||(!includeHidden&&!rwphSendHelperVisible(panel)))continue;
-      const other=panel.closest('li[data-item]');
-      if(other&&other!==row&&other.dataset.item!=='206')continue;
-      if(panel.querySelector('li[data-item]:not([data-item="206"])'))continue;
+      const other=panel.closest(RWPH_INVENTORY_ITEM);
+      if(other&&other!==row&&rwphInlineInventoryItemId(other)!=='206')continue;
+      if(Array.from(panel.querySelectorAll(RWPH_INVENTORY_ITEM)).some(el=>rwphInlineInventoryItemId(el)!=='206'))continue;
       if(!scopes.includes(panel))scopes.push(panel);
+    }
+    for(const shared of rwphInlineXanaxGridRows(row)){
+      for(const panel of rwphInlineXanaxGridForms(shared)){
+        if((includeHidden||rwphSendHelperVisible(panel))&&!scopes.includes(panel))scopes.push(panel);
+      }
     }
     return scopes;
   }
@@ -235,19 +269,33 @@
     return [...new Set(rwphInlineXanaxScopesV1673(row).flatMap(scope=>[...(scope.matches(selector)?[scope]:[]),...scope.querySelectorAll(selector)]))].filter(el=>rwphSendHelperVisible(el)&&!el.closest('#rwph-inline-slot'));
   }
   function rwphInlineXanaxSendV1673(row){
-    return rwphInlineXanaxControlsV1673(row,'li[data-action="send"] button.option-send,button.option-send[aria-label="Send Xanax" i]');
+    const direct = rwphInlineXanaxControlsV1673(row,'li[data-action="send"] button.option-send,button.option-send[aria-label="Send Xanax" i]');
+    const grid = rwphInlineXanaxGridRows(row).flatMap(shared => Array.from(shared.querySelectorAll(RWPH_GRID_XANAX_SEND)))
+      .filter(el => el.matches('button,a,[role="button"]') && rwphSendHelperVisible(el) && !el.closest('.send-act,#rwph-inline-slot'));
+    return [...new Set([...direct,...grid])];
   }
   function rwphInlineXanaxOpenTargetV1673(row){
-    const usable=el=>!!el&&rwphSendHelperVisible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&!el.closest('li[data-action],.send-act,#rwph-inline-slot');
-    const accordion=row.querySelector(':scope > .cont-wrap.ui-accordion-content,:scope > .cont-wrap[role="tabpanel"]');
+    const usable=el=>!!el&&rwphSendHelperVisible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&!el.closest('li[data-action],.cont-wrap,.send-act,#rwph-inline-slot');
+    const gridOptions = Array.from(row.querySelectorAll('button.item-options')).filter(rwphSendHelperVisible);
+    if(gridOptions.length){
+      const alreadyOpen = rwphInlineXanaxGridRows(row).some(shared => rwphSendHelperVisible(shared) &&
+        (shared.dataset.item === '206' || shared.dataset.id === '206' ||
+          Array.from(shared.querySelectorAll(RWPH_GRID_ACTION_OWNER)).some(el => el.dataset.id === '206' && rwphSendHelperVisible(el))));
+      return gridOptions.length === 1 && usable(gridOptions[0]) && !alreadyOpen && gridOptions[0].getAttribute('aria-expanded') !== 'true' ? gridOptions[0] : null;
+    }
+    const accordion=row.querySelector(':scope > .cont-wrap');
     const header=row.querySelector(':scope > .title-wrap');
+    const expanded = row.getAttribute('aria-expanded') === 'true' ||
+      Array.from(row.querySelectorAll('[aria-expanded="true"]')).some(usable) || rwphSendHelperVisible(accordion);
+    if(expanded)return null;
+    const toggles = Array.from(row.querySelectorAll(':is(button,a,[role="button"],[role="tab"])[aria-expanded="false"][aria-controls]')).filter(usable);
+    if(row.matches('[role="button"][aria-expanded="false"][aria-controls]') && usable(row))toggles.push(row);
+    if(toggles.length)return toggles.length === 1 ? toggles[0] : null;
     if(usable(header)&&header.getAttribute('aria-expanded')==='false')return header;
     if(accordion&&!rwphSendHelperVisible(accordion)&&usable(header)&&header.getAttribute('aria-expanded')!=='true'&&header.matches('.ui-accordion-header,[role="tab"],[aria-expanded]'))return header;
     if(!rwphInlineXanaxCompactV1673(row))return null;
     // The compact header may be only an image and quantity, without accordion classes.
     if(usable(header)&&header.getAttribute('aria-expanded')!=='true')return header;
-    const expanded=Array.from(row.querySelectorAll(':scope > [aria-expanded="true"]')).some(rwphSendHelperVisible);
-    if(expanded||row.getAttribute('aria-expanded')==='true'||(accordion&&rwphSendHelperVisible(accordion)))return null;
     const toggle=Array.from(row.querySelectorAll(':scope > [role="button"][aria-expanded="false"],:scope > button[aria-expanded="false"],:scope > .img-wrap,:scope > .image-wrap,:scope > .item-image,:scope > .item-wrap')).filter(usable);
     if(toggle.length===1)return toggle[0];
     // Exact native item identity plus visible Xanax image, never a generic action icon.
@@ -256,7 +304,7 @@
   }
   function rwphInlineXanaxAnchorV1672(row){
     if(!row||!row.parentElement?.matches(RWPH_XANAX_LIST_V1673))return null;
-    const accordion=row.querySelector(':scope > .cont-wrap.ui-accordion-content,:scope > .cont-wrap[role="tabpanel"]');
+    const accordion=row.querySelector(':scope > .cont-wrap');
     const send=rwphInlineXanaxSendV1673(row).length>0||rwphInlineXanaxControlsV1673(row,'.send-act').length>0;
     // Keep the original position while a compact tile has no visible native actions.
     if(!send&&(rwphInlineXanaxCompactV1673(row)||(accordion&&!rwphSendHelperVisible(accordion))))return null;
@@ -267,10 +315,14 @@
     // The existing child-list observer handles React replacement and loading.
     const scope=rwphInline649Root();
     const targets=new Set();
-    for(const start of [row||rwphInlineInventoryRowsV1673().find(el=>el.dataset.item==='206'),document.querySelector('#drugs-items'),document.querySelector('li[data-type="Drug"]')]){
+    for(const start of [row||rwphInlineInventoryRowsV1673().find(el=>rwphInlineInventoryItemId(el)==='206'),document.querySelector('#drugs-items'),document.querySelector('li[data-type="Drug"]')]){
       for(let el=start;el&&el!==document.body;el=el.parentElement){targets.add(el);if(el===scope)break;}
     }
     if(row){for(const scope of rwphInlineXanaxScopesV1673(row,true)){targets.add(scope);scope.querySelectorAll('.cont-wrap,.title-wrap,.img-wrap,.image-wrap,.item-wrap,.send-act,[aria-controls],li[data-action="send"],button.option-send').forEach(el=>targets.add(el));}}
+    for(const shared of rwphInlineXanaxGridRows(row)){
+      targets.add(shared);
+      shared.querySelectorAll(RWPH_GRID_ACTION_OWNER + ',.option-send,.send-act').forEach(el=>targets.add(el));
+    }
     const old=rwphInline649.xanaxWatchTargets;
     if(old&&old.size===targets.size&&Array.from(targets).every(el=>old.has(el)))return;
     rwphInline649.xanaxWatch?.disconnect();
@@ -279,7 +331,7 @@
     if(!rwphInline649.xanaxWatch)rwphInline649.xanaxWatch=new MutationObserver(()=>{
       if(rwphInline649.active?.id==='rwph-xanax-send-status')rwphInline649Sync();
     });
-    for(const el of targets)rwphInline649.xanaxWatch.observe(el,{attributes:true,attributeFilter:['class','style','hidden','aria-expanded','aria-hidden','aria-selected']});
+    for(const el of targets)rwphInline649.xanaxWatch.observe(el,{attributes:true,attributeFilter:['class','style','hidden','aria-expanded','aria-hidden','aria-selected','data-id','data-item','data-item-id']});
   }
   function rwphInlineXanaxClearV1672(){
     rwphInline649.xanaxWatch?.disconnect();rwphInline649.xanaxWatchTargets=null;
@@ -288,7 +340,15 @@
   }
   function rwphInlineXanaxPlaceV1672(host,row){
     let wrapper=rwphInline649.xanaxHost;
-    if(!wrapper){wrapper=document.createElement('li');wrapper.className='rwph-inline-xanax-position-v1672';rwphInline649.xanaxHost=wrapper;}
+    const tag = row.parentElement.matches('ul,ol,menu') ? 'LI' : 'DIV';
+    if(wrapper?.tagName !== tag){
+      const previous = wrapper;
+      wrapper = document.createElement(tag.toLowerCase());
+      wrapper.className = 'rwph-inline-xanax-position-v1672';
+      wrapper.appendChild(host);
+      previous?.remove();
+      rwphInline649.xanaxHost = wrapper;
+    }
     if(host.parentNode!==wrapper)wrapper.appendChild(host);
     if(wrapper.parentNode!==row.parentNode || wrapper.nextElementSibling!==row)row.parentNode.insertBefore(wrapper,row);
     delete host.dataset.rwphItemsWaiting;
@@ -571,9 +631,9 @@
       st.textContent=`
         html.rwph-inline-edition-649 body > :is(#rw-payout-helper,#rwph-sidebar-workspace,#rwph-results-panel,#rwph-results-loading-panel,#rw-pay-all-panel,#rwph-xanax-send-status,.rwph-floating-panel){visibility:hidden!important;opacity:0!important;}
         #rwph-inline-slot{position:relative!important;display:block;clear:both;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:5px 0 12px!important;float:none!important;flex:1 1 100%!important;grid-column:1/-1;}
-        :is(ul.items-cont,ul.itemsList) > li.rwph-inline-xanax-position-v1672{display:block!important;position:relative!important;float:none!important;clear:both!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important;background:none!important;flex:0 0 100%!important;grid-column:1/-1!important;list-style:none!important;}
-        :is(ul.items-cont,ul.itemsList) > li.rwph-inline-xanax-position-v1672::before,:is(ul.items-cont,ul.itemsList) > li.rwph-inline-xanax-position-v1672::after{display:none!important;content:none!important;}
-        :is(ul.items-cont,ul.itemsList) > li.rwph-inline-xanax-position-v1672:empty{display:none!important;}
+        :is(.items-cont,.itemsList) > .rwph-inline-xanax-position-v1672{display:block!important;position:relative!important;float:none!important;clear:both!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important;background:none!important;flex:0 0 100%!important;grid-column:1/-1!important;list-style:none!important;}
+        :is(.items-cont,.itemsList) > .rwph-inline-xanax-position-v1672::before,:is(.items-cont,.itemsList) > .rwph-inline-xanax-position-v1672::after{display:none!important;content:none!important;}
+        :is(.items-cont,.itemsList) > .rwph-inline-xanax-position-v1672:empty{display:none!important;}
         #rwph-inline-slot>.rwph-inline-pane-649{position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;inset:auto!important;float:none!important;transform:none!important;margin:0!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;box-sizing:border-box!important;overflow:visible!important;visibility:visible!important;opacity:1!important;z-index:2!important;}
         #rwph-inline-slot>.rwph-inline-pane-649[data-rwph-inline-inactive="1"],#rwph-inline-slot>.rwph-inline-pane-649[hidden]{display:none!important;}
         #rwph-inline-slot #rwph-results-panel,#rwph-inline-slot #rwph-results-loading-panel,#rwph-inline-slot #rw-pay-all-panel,#rwph-inline-slot #rwph-xanax-send-status{display:flex;flex-direction:column;align-items:stretch;}
@@ -12709,7 +12769,8 @@
     const filtered=Array.from(root.querySelectorAll('input[type="search"],input[placeholder*="search" i]')).some(el=>!el.closest('#rwph-inline-slot')&&rwphSendHelperVisible(el)&&String(el.value||'').trim());
     if(filtered)return 'Clear the Torn item search, then check for Xanax again.';
     // A hidden or duplicate Xanax row is not evidence that the player owns none.
-    if(rwphInlineInventoryRowsV1673().some(el=>el.dataset.item==='206'))return '';
+    const rows = rwphInlineInventoryRowsV1673();
+    if(rows.some(el=>rwphInlineInventoryItemId(el)==='206'))return '';
     const tab=document.querySelector('li[data-type="Drug"]');
     const drugs=document.querySelector('#drugs-items');
     const missing='No Xanax found in your items. You need Xanax to purchase or extend this licence.';
@@ -12721,7 +12782,7 @@
       const heading=Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,[role="heading"],[class*="title" i]')).find(el=>!el.closest('#rwph-inline-slot')&&rwphSendHelperVisible(el)&&/^your items\s*[-–—:]\s*drugs$/i.test(String(el.textContent||'').trim()));
       if(heading)lists.push(...Array.from(root.querySelectorAll(RWPH_XANAX_LIST_V1673)).filter(rwphSendHelperVisible));
     }
-    if(lists.length===1&&lists[0].querySelector(':scope > li[data-item]:not([data-item="206"])'))return missing;
+    if(lists.length===1&&rows.some(el=>el.parentElement===lists[0]&&rwphSendHelperVisible(el)))return missing;
     if(drugs&&rwphSendHelperVisible(drugs)&&/^(?:you (?:have|own) no (?:items|drugs)(?: in this category)?|no (?:items|drugs)(?: found| in this category)?)[.!]?$/i.test(String(drugs.textContent||'').trim()))return missing;
     return '';
   }
@@ -12730,7 +12791,12 @@
     const shown=el=>!!el?.isConnected && rwphSendHelperVisible(el) && !el.closest('#rwph-xanax-send-status,#rwph-inline-slot') && !el.disabled && el.getAttribute('aria-disabled')!=='true';
     const one=(scope,sel)=>{const all=Array.from(scope?.querySelectorAll(sel)||[]).filter(shown);return all.length===1?all[0]:null;};
     const row=rwphInlineXanaxRowV1672();
-    if(rwphInlineInventoryRowsV1673().some(el=>el.dataset.item!=='206'&&Array.from(el.querySelectorAll('.send-act')).some(shown)))return out(null,'','Close the other item\u2019s send form first.');
+    const otherForm = rwphInlineInventoryRowsV1673().some(el=>rwphInlineInventoryItemId(el)!=='206'&&Array.from(el.querySelectorAll('.send-act')).some(shown)) ||
+      rwphInlineXanaxGridRows(row).some(shared => {
+        const owned = rwphInlineXanaxGridForms(shared);
+        return Array.from(shared.querySelectorAll('.send-act')).some(panel => shown(panel) && panel.querySelector('form') && !owned.includes(panel));
+      });
+    if(otherForm)return out(null,'','Close the other item\u2019s send form first.');
     if(!row){
       const tab=document.querySelector('li[data-type="Drug"]');
       if(action==='open-send'){const missing=rwphLicenceMissingXanaxV1672();if(missing)return out(null,'',missing);}
