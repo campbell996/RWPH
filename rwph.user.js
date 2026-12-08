@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.675
+// @version      1.1.676
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -13518,6 +13518,137 @@
     return order[Math.max(0, Math.max(0, order.indexOf(state.page)) - 1)];
   }
 
+  const RWPH_LICENCE_GRID_RESTORE = 'rwph_licence_grid_restore_v1676';
+
+  function rwphLicenceViewControls() {
+    if(!/\/item\.php$/i.test(location.pathname))return null;
+    const target = 'button,a,[role="button"],[onclick],[tabindex],.list-view,.grid-view,.thumbnail-view';
+    const headers = document.querySelectorAll('.content-title,.links-top-wrap,[class*="links-top" i],[class*="linksTop"],header,[role="toolbar"]');
+    const pairs = new Map();
+    for(const header of headers){
+      if(header.closest('#rwph-inline-slot,#rwph-xanax-send-status'))continue;
+      const candidates = Array.from(header.querySelectorAll(target)).filter(el=>rwphSendHelperVisible(el));
+      const controls = candidates.filter(el=>!candidates.includes(el.parentElement?.closest(target)));
+      const metadata = el => [el,...el.querySelectorAll('svg,use,i,[title],[aria-label]')].flatMap(node=>[
+        node.id,node.getAttribute('class'),node.getAttribute('title'),node.getAttribute('aria-label'),node.getAttribute('data-title'),
+        ...node.classList,
+        node.getAttribute('data-view'),node.getAttribute('data-layout'),node.getAttribute('data-mode'),node.getAttribute('data-type'),
+        node.getAttribute('href'),node.getAttribute('xlink:href'),
+      ]).filter(Boolean).map(value=>value.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim());
+      const named = pattern => controls.filter(el=>metadata(el).some(value=>pattern.test(value)));
+      const lists = named(/^(?:(?:switch to|show|items?|inventory|icon|view|display|mode) )*list(?: (?:icon|view|mode|layout|display|button))*$/);
+      const grids = named(/^(?:(?:switch to|show|items?|inventory|icon|view|display|mode) )*(?:grid|icons?|thumbnails?)(?: (?:icon|view|mode|layout|display|button))*$/);
+      if(lists.length===1&&grids.length===1&&lists[0]!==grids[0]){
+        pairs.set(lists[0],grids[0]);
+        continue;
+      }
+      // Items places these two icon controls between Display and Tutorial.
+      const label = el => String(el.textContent||'').trim() || el.getAttribute('aria-label') || el.title || '';
+      const display = controls.findIndex(el=>/^display(?: case)?$/i.test(label(el)) || /\/displaycase\.php(?:[?#]|$)/i.test(el.href||''));
+      const tutorial = controls.findIndex(el=>/^tutorial$/i.test(label(el)));
+      if(display<0||tutorial<=display)continue;
+      let between = controls.slice(display+1,tutorial);
+      if(!between.length){
+        // Some icon-only controls are legacy spans with delegated clicks.
+        let first = controls[display];
+        const tutorialLink = controls[tutorial];
+        while(first.parentElement!==header&&!first.parentElement.contains(tutorialLink))first=first.parentElement;
+        let last = tutorialLink;
+        while(last!==first.parentElement&&last.parentElement!==first.parentElement)last=last.parentElement;
+        if(last===first.parentElement)continue;
+        const siblings = [];
+        for(let el=first.nextElementSibling;el&&el!==last;el=el.nextElementSibling){
+          if(rwphSendHelperVisible(el))siblings.push(el);
+        }
+        between = siblings.map(el=>[el,...el.querySelectorAll('span,div,i,button,a')].find(node=>
+          rwphSendHelperVisible(node)&&(node.matches(target)||getComputedStyle(node).cursor==='pointer')));
+      }
+      if(between.length!==2||between.some(el=>!el))continue;
+      const [list,grid] = between;
+      const isIcon = el => {
+        const rect = el.getBoundingClientRect();
+        return rect.width<=80&&rect.height<=75&&(!el.matches('a[href]') || /^#|^javascript:|^\/?item\.php(?:[?#]|$)/i.test(el.getAttribute('href')) || el.pathname==='/item.php') &&
+          (el.querySelector('svg,i,img,[class*="icon" i]')||metadata(el).some(value=>/\bicon\b/.test(value))||!/[a-z]/i.test(label(el)));
+      };
+      if(isIcon(list)&&isIcon(grid))pairs.set(list,grid);
+    }
+    if(pairs.size!==1)return null;
+    const [[list,grid]] = pairs;
+    return {list,grid};
+  }
+
+  function rwphLicenceInventoryView(controls) {
+    const visible = Array.from(document.querySelectorAll('.items-wrap')).filter(el=>
+      !el.closest('#rwph-inline-slot,#rwph-xanax-send-status')&&el.querySelector('.items-cont,.itemsList')&&rwphSendHelperVisible(el));
+    if(visible.length&&visible.every(el=>el.classList.contains('thumbnails')))return 'grid';
+    if(visible.length&&visible.every(el=>!el.classList.contains('thumbnails')))return 'list';
+    const selected = el => el?.matches('[aria-pressed="true"],[aria-selected="true"],[aria-current="true"],.active,.selected,.current,.ui-state-active');
+    if(selected(controls?.grid)&&!selected(controls?.list))return 'grid';
+    if(selected(controls?.list)&&!selected(controls?.grid))return 'list';
+    return null;
+  }
+
+  function rwphLicenceGridRecord() {
+    try{return sessionStorage.getItem(RWPH_LICENCE_GRID_RESTORE)||'';}catch(_){return '';}
+  }
+
+  function rwphSetLicenceGridRecord(code) {
+    try{
+      if(code)sessionStorage.setItem(RWPH_LICENCE_GRID_RESTORE,code);
+      else sessionStorage.removeItem(RWPH_LICENCE_GRID_RESTORE);
+    }catch(_){}
+  }
+
+  async function rwphUseLicenceListView(box,state,beganInGrid) {
+    const controls = rwphLicenceViewControls();
+    if(!controls||!state.code)return;
+    const view = rwphLicenceInventoryView(controls);
+    if(view==='list'&&box.__rwphLicenceGridSwitch?.switched){
+      rwphSetLicenceGridRecord(state.code);
+      return;
+    }
+    if(!beganInGrid||view!=='grid'||controls.list.matches(':disabled,[aria-disabled="true"]'))return;
+    const change = {switched:false,done:null};
+    box.__rwphLicenceGridSwitch = change;
+    // Save the confirmed payment identity before invoking Torn's layout button.
+    // It can redraw the Items view or reload the document.
+    const code = state.code;
+    rwphSetLicenceGridRecord(code);
+    change.done = (async()=>{
+      try{
+        controls.list.click();
+        for(let tries=0;tries<20;tries++){
+          if(rwphLicenceInventoryView(controls.list.isConnected ? controls : rwphLicenceViewControls())==='list'){
+            change.switched = true;
+            return;
+          }
+          await rwphSendHelperSleep(100);
+        }
+      }catch(error){
+        console.warn('RWPH could not switch the Items view:',error);
+      }finally{
+        if(!change.switched&&rwphLicenceGridRecord()===code)rwphSetLicenceGridRecord('');
+      }
+    })();
+    await change.done;
+  }
+
+  function rwphRestoreLicenceGrid(box,state) {
+    const change = box?.__rwphLicenceGridSwitch;
+    const code = state?.code || box?.dataset.rwphPaymentCode;
+    if(!change&&(!code||rwphLicenceGridRecord()!==code))return;
+    const restore = () => {
+      const recorded = code&&rwphLicenceGridRecord()===code;
+      if(recorded)rwphSetLicenceGridRecord('');
+      if(change?!change.switched:!recorded)return;
+      const controls = rwphLicenceViewControls();
+      if(controls&&rwphLicenceInventoryView(controls)==='list'&&!controls.grid.matches(':disabled,[aria-disabled="true"]'))controls.grid.click();
+    };
+    if(change?.done)change.done.then(restore,restore);
+    else restore();
+  }
+
+
   function rwphSetupPaymentHelperPanelClicks(code) {
     if (window.__rwphPaymentHelperClicksInstalled) return;
     window.__rwphPaymentHelperClicksInstalled = true;
@@ -13567,6 +13698,7 @@
         e.preventDefault();
         e.stopPropagation();
         sessionStorage.setItem("rwph_xanax_helper_closed", "1");
+        if(e.isTrusted)rwphRestoreLicenceGrid(box,state);
         box?.remove();
         return;
       }
@@ -13705,6 +13837,7 @@
         if (state.page === 'amount') {
           if (state.confirming) return;
           if (!state.setupPreview) {
+            const beganInGrid = e.isTrusted && rwphLicenceInventoryView(rwphLicenceViewControls())==='grid';
             state.confirming = true;
             const previousLabel = target.textContent;
             target.disabled = true;
@@ -13737,6 +13870,8 @@
                   mode: state.purchaseAction, createdAtMs: Date.now(), source: 'confirmed-group-licence' }));
                 startAutoPaymentCheck(getPaymentUserKey(), state.purchaseAction);
               }
+              if(e.isTrusted)await rwphUseLicenceListView(box,state,beganInGrid);
+              if(!box.isConnected||box.__rwphPaymentWizardState!==state||state.page!=='amount')return;
               notify(`Price confirmed: ${state.amount} Xanax for ${state.durationDays} days. Send the exact amount with your payment code.`, 'info', 'RWPH Payment');
             } catch (err) {
               notify(String(err?.message || err), 'error', 'Licence setup'); return;
@@ -13973,6 +14108,7 @@
           }
           state.amount = Number(intent.expectedQty || rwphGroupLicenceQuoteV1625(state).amount);
           state.code = String(intent.code || state.code || '');
+          if(state.page==='licence'&&state.code&&rwphLicenceGridRecord()===state.code)state.page='open-send';
         }
         rwphRenderPaymentHelperWizardV1568(wizard);
       }
