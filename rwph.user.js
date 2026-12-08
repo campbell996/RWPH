@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.674
+// @version      1.1.675
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -12955,10 +12955,11 @@
   const RWPH_INVENTORY_ITEM = 'li[data-item],li[data-item-id],div[data-item],div[data-item-id]';
   const RWPH_GRID_ACTION_OWNER = 'li[data-action][data-id],li.send[data-id]';
   const RWPH_GRID_XANAX_SEND = 'li[data-action="send"][data-id="206"] .option-send,li.send[data-id="206"] .option-send';
+  const RWPH_GRID_GEAR = ':is(button,a,[role="button"]):is(.item-options,[aria-label="Item options" i],[title="Item options" i])';
   function rwphInventoryRowsV1673(){
     const root=rwphLicenceInventoryRoot();
     return Array.from(root.querySelectorAll(`:is(${RWPH_XANAX_LIST_V1673}) > :is(${RWPH_INVENTORY_ITEM})`))
-      .filter(el=>!el.matches('li.thumbnail-actions')&&!el.closest('#rwph-inline-slot'));
+      .filter(el=>!el.matches('li.thumbnail-actions,.send-act')&&!el.closest('#rwph-inline-slot'));
   }
   function rwphInventoryItemId(item){
     return item.dataset.item ?? item.dataset.itemId;
@@ -12994,6 +12995,45 @@
       if(action && shared.contains(action))return action.dataset.id === '206';
       return ids.length > 0 && ids.every(id => id === '206');
     });
+  }
+  function rwphXanaxGridSelected(shared){
+    return rwphSendHelperVisible(shared) && (shared.dataset.item === '206' || shared.dataset.id === '206' ||
+      Array.from(shared.querySelectorAll(RWPH_GRID_ACTION_OWNER)).some(el => el.dataset.id === '206' && rwphSendHelperVisible(el)));
+  }
+  function rwphXanaxGridSendForms(row){
+    const list = row?.parentElement;
+    const actionRows = rwphXanaxGridRows(row);
+    if(!list || (!actionRows.length && !row.closest('.items-wrap.thumbnails')))return [];
+    const inventory = row.closest('#category-wrap,.main-items-cont-wrap') || row.closest('#drugs-items,.items-wrap.thumbnails') || list;
+    const selectedRows = actionRows.filter(rwphXanaxGridSelected);
+    const candidates = inventory.querySelectorAll('.send-act form,form.send-act,form[act="send"],form[action*="step=sendAction" i],form[data-confirm="1"]');
+    const results = [];
+    for(const form of candidates){
+      const formList = form.closest(RWPH_XANAX_LIST_V1673);
+      if((formList && formList !== list) || form.closest('#rwph-inline-slot,#rwph-xanax-send-status') || !rwphSendHelperVisible(form))continue;
+      const confirmation = form.matches('[data-confirm="1"]');
+      const hasFields = confirmation ? form.querySelector('a.next-act') :
+        form.querySelector('input.user-id') && form.querySelector('input.amount') && form.querySelector('input.torn-btn[value="SEND"]');
+      if(!hasFields)continue;
+      const panel = form.closest('.send-act,.view-item-info,.action-wrap') || form.parentElement;
+      const item = form.closest(RWPH_INVENTORY_ITEM);
+      const action = form.closest(RWPH_GRID_ACTION_OWNER);
+      const ids = [item && rwphInventoryItemId(item), action?.dataset.id, form.dataset.item, form.dataset.itemId,
+        ...Array.from(form.querySelectorAll('input[name="itemID" i]'), field => field.value),
+        ...Array.from(form.querySelectorAll('a.next-act[data-item]'), link => link.dataset.item)].filter(id => id != null);
+      const prompt = /\bWho would you like to send your Xanax to\?/i.test(String(panel?.textContent || '').replace(/\s+/g,' '));
+      const nextToActions = selectedRows.length === 1 && (selectedRows[0].contains(form) ||
+        selectedRows[0].nextElementSibling?.contains(form) || list.nextElementSibling?.contains(form));
+      const shared = actionRows.find(el => el.contains(form));
+      const xanax = ids.length ? ids.every(id => id === '206') :
+        Boolean(row.contains(form) || (shared && rwphXanaxGridForms(shared).some(el => el.contains(form))) || (!confirmation && prompt && nextToActions));
+      results.push({form,xanax});
+    }
+    return results;
+  }
+  function rwphXanaxNativeForms(row,gridForms = rwphXanaxGridSendForms(row)){
+    if(gridForms.some(entry => !entry.xanax))return [];
+    return [...new Set([...rwphXanaxControlsV1673(row,'.send-act form,form.send-act'), ...gridForms.map(entry => entry.form)])];
   }
   function rwphXanaxScopesV1673(row,includeHidden=false){
     if(!row)return [];
@@ -13031,12 +13071,14 @@
   }
   function rwphXanaxOpenTargetV1673(row){
     const usable=el=>!!el&&rwphSendHelperVisible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&!el.closest('li[data-action],.cont-wrap,.send-act,#rwph-inline-slot');
-    const gridOptions = Array.from(row.querySelectorAll('button.item-options')).filter(rwphSendHelperVisible);
+    // The gear can be transparent until the pointer is over the tile.
+    const gridOptions = Array.from(row.querySelectorAll(RWPH_GRID_GEAR)).filter(el =>
+      el.offsetWidth > 0 && el.offsetHeight > 0 && getComputedStyle(el).visibility === 'visible' &&
+      !el.closest('[hidden],[aria-hidden="true"],[inert],li[data-action],.cont-wrap,.send-act'));
     if(gridOptions.length){
-      const alreadyOpen = rwphXanaxGridRows(row).some(shared => rwphSendHelperVisible(shared) &&
-        (shared.dataset.item === '206' || shared.dataset.id === '206' ||
-          Array.from(shared.querySelectorAll(RWPH_GRID_ACTION_OWNER)).some(el => el.dataset.id === '206' && rwphSendHelperVisible(el))));
-      return gridOptions.length === 1 && usable(gridOptions[0]) && !alreadyOpen && gridOptions[0].getAttribute('aria-expanded') !== 'true' ? gridOptions[0] : null;
+      const alreadyOpen = rwphXanaxGridRows(row).some(rwphXanaxGridSelected);
+      const gear = gridOptions[0];
+      return gridOptions.length === 1 && !alreadyOpen && !gear.matches(':disabled,[aria-disabled="true"],[aria-expanded="true"]') ? gear : null;
     }
     const accordion=row.querySelector(':scope > .cont-wrap');
     const header=row.querySelector(':scope > .title-wrap');
@@ -13057,7 +13099,6 @@
     const images=Array.from(row.querySelectorAll('img[alt="Xanax" i],img[src*="/images/items/206/"]')).filter(usable);
     return images.length===1?images[0]:null;
   }
-
   function rwphLicenceMissingXanaxV1672(){
     const root=rwphLicenceInventoryRoot();
     const filtered=Array.from(root.querySelectorAll('input[type="search"],input[placeholder*="search" i]')).some(el=>!el.closest('#rwph-inline-slot')&&rwphSendHelperVisible(el)&&String(el.value||'').trim());
@@ -13085,10 +13126,12 @@
     const shown=el=>!!el?.isConnected && rwphSendHelperVisible(el) && !el.closest('#rwph-xanax-send-status,#rwph-inline-slot') && !el.disabled && el.getAttribute('aria-disabled')!=='true';
     const one=(scope,sel)=>{const all=Array.from(scope?.querySelectorAll(sel)||[]).filter(shown);return all.length===1?all[0]:null;};
     const row=rwphXanaxRowV1672();
-    const otherForm = rwphInventoryRowsV1673().some(el=>rwphInventoryItemId(el)!=='206'&&Array.from(el.querySelectorAll('.send-act')).some(shown)) ||
+    const gridForms = rwphXanaxGridSendForms(row);
+    const otherForm = gridForms.some(entry=>!entry.xanax) || rwphInventoryRowsV1673().some(el=>rwphInventoryItemId(el)!=='206'&&Array.from(el.querySelectorAll('.send-act')).some(shown)) ||
       rwphXanaxGridRows(row).some(shared => {
         const owned = rwphXanaxGridForms(shared);
-        return Array.from(shared.querySelectorAll('.send-act')).some(panel => shown(panel) && panel.querySelector('form') && !owned.includes(panel));
+        return Array.from(shared.querySelectorAll('.send-act')).some(panel => shown(panel) && panel.querySelector('form') &&
+          !owned.includes(panel) && !gridForms.some(entry => entry.xanax && panel.contains(entry.form)));
       });
     if(otherForm)return out(null,'','Close the other item\u2019s send form first.');
     if(!row){
@@ -13100,16 +13143,16 @@
       return out(null,'','Open Drugs and locate your Xanax row first.');
     }
     const panels=rwphXanaxControlsV1673(row,'.send-act').filter(shown);
-    if(panels.length>1)return out(null,'','More than one Xanax send form is open. Close the extra form first.');
-    const panel=panels.length===1?panels[0]:null;
-    const form=one(panel,'form:not([data-confirm="1"])');
-    const confirm=one(panel,'form[data-confirm="1"]');
+    const forms=rwphXanaxNativeForms(row,gridForms).filter(shown);
+    if(panels.length>1||forms.length>1)return out(null,'','More than one Xanax send form is open. Close the extra form first.');
+    const confirm=forms.find(el=>el.matches('[data-confirm="1"]'));
+    const form=forms.find(el=>!el.matches('[data-confirm="1"]'));
     const number=v=>/^\d[\d,]*$/.test(String(v??'').trim())?Number(String(v).replace(/,/g,'')):NaN;
     const expected=Number(state.amount), code=String(state.code||'');
     const hidden=(f,name)=>f?.querySelector(`input[type="hidden"][name="${name}"]`)?.value;
     if(action==='open-send'){
       if(form&&!confirm)return out(null,'ready');
-      if(panel)return out(null,'','Close the existing Xanax confirmation or result first.');
+      if(panels.length||confirm)return out(null,'','Close the existing Xanax confirmation or result first.');
       const parseQty=v=>number(String(v??'').trim().replace(/^[x×]\s*/i,''));
       const qtyEls=Array.from(row.querySelectorAll('.item-amount,.b-item-amount,.item-qty')).filter(el=>!el.closest('.send-act'));
       const displayed=qtyEls.filter(rwphSendHelperVisible);
@@ -13120,7 +13163,7 @@
       if(direct.length===1)return out(direct[0],'open-send');
       if(direct.length>1)return out(null,'','More than one Xanax send icon is visible. Close the extra item view first.');
       const opener=rwphXanaxOpenTargetV1673(row);
-      if(shown(opener))return out(opener,'row');
+      if(opener)return out(opener,'row');
       return out(null,'','The Xanax send icon is unavailable. Open the Xanax item manually, then try again.');
     }
     if(action==='open-message'){
@@ -13150,8 +13193,8 @@
   function rwphLicenceNativeFormV1662(){
     const row=rwphXanaxRowV1672();
     if(!row)return null;
-    const forms=rwphXanaxControlsV1673(row,'.send-act form:not([data-confirm="1"])');
-    return forms.length===1?forms[0]:null;
+    const forms=rwphXanaxNativeForms(row);
+    return forms.length===1&&!forms[0].matches('[data-confirm="1"]')?forms[0]:null;
   }
   function rwphLicenceSubmissionLockedV1661(state) {
     if(state.submitted)return true;
