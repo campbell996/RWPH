@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.667
+// @version      1.1.668
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -10991,6 +10991,29 @@
       .rw-pay-all-payment-amount-label { margin-top:5px; color:var(--rwph-theme-soft); font-size:10px; line-height:1.2; font-weight:900; text-transform:uppercase; letter-spacing:.045em; }
       .rw-pay-all-payment-amount { margin:0 0 clamp(7px,1.4vh,10px); color:var(--rwph-theme-outline); font-size:clamp(18px,6vw,24px); line-height:1.05; font-weight:1000; letter-spacing:-.02em; overflow-wrap:anywhere; display:block!important; visibility:visible!important; opacity:1!important; }
       .rw-pay-all-copy-grid { width:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr)); gap:8px; }
+      /* v1.1.668: replace all three preparation buttons with one centered double-width control. */
+      html body #rw-pay-all-panel .rw-pay-all-copy-grid[data-pay-action-stage="single"] {
+        display:flex!important; flex-direction:column!important; justify-content:center!important; align-items:center!important; gap:8px!important;
+      }
+      html body #rw-pay-all-panel .rw-pay-all-copy-grid[data-pay-action-stage="single"] > button {
+        width:calc(66.6667% - 5.333px)!important; max-width:100%!important;
+        flex:0 0 auto!important; min-width:0!important; margin:0!important;
+      }
+      html body #rw-pay-all-panel .rw-pay-all-copy-grid[data-pay-action-stage="single"] > [data-pay-balance-cancel] {
+        width:calc(33.3333% - 2.667px)!important; min-width:min(120px,100%)!important;
+        white-space:normal!important;
+      }
+      html body #rw-pay-all-panel [data-pay-all-reset] {
+        position:absolute!important; top:8px!important; right:48px!important; left:auto!important;
+        width:32px!important; height:32px!important; min-width:32px!important; min-height:32px!important;
+        max-width:32px!important; max-height:32px!important; padding:0!important; margin:0!important;
+        display:grid!important; place-items:center!important; z-index:2147483646!important; cursor:pointer!important;
+      }
+      html body #rw-pay-all-panel [data-pay-all-reset][hidden] {display:none!important;}
+      html body #rw-pay-all-panel [data-pay-all-reset]:disabled {opacity:.42!important;cursor:not-allowed!important;}
+      html body #rw-pay-all-panel[data-pay-reset-visible="1"] .rw-pay-all-logo {
+        max-width:calc(100% - 80px)!important;
+      }
       .rw-pay-all-copy-grid .rwph-balance-action-v1664 { min-width:0!important; white-space:normal!important; }
       .rw-pay-all-copy-grid .rwph-balance-action-v1664:disabled { opacity:.48!important; cursor:not-allowed!important; }
       .rw-pay-all-copy-grid .rwph-balance-swap-v1664 { animation:rwphBalanceFadeV1664 .32s ease both!important; }
@@ -11295,7 +11318,7 @@
     }
     return before;
   }
-  function rwphBalanceConfirmTargetV1664(row,pending) {
+  function rwphBalanceConfirmTargetV1664(row,pending, wantCancel=false) {
     const root=rwphBalanceRootV1664(),host=document.getElementById('faction-give-to-user-root');
     if(!host||!pending||pending.host!==host||rwphBalanceCompanionConflictV1667(rwphBalanceFormV1664(root)))return null;
     // A confirmation-only redraw may remove the radio controls. If present,
@@ -11306,6 +11329,7 @@
     const dialogs=Array.from(document.querySelectorAll(rwphBalanceDialogV1667)).filter(el=>rwphSendHelperVisible(el)&&!el.closest('#rw-pay-all-panel,#rw-payout-helper,.rwph-secondary-panel-v1529'));
     const local=rwphBalanceControlsV1664(root,labels);
     const external=dialogs.flatMap(el=>rwphBalanceControlsV1664(el,labels));
+    const cancelTargets=new Map();
     const matches=Array.from(new Set([...local,...external])).filter(el=>{
       if(el.closest('[data-w3b-fg]')||!labels.includes(rwphBalanceSubmitLabelV1665(el)))return false;
       const id=String(row?.id||''),name=String(row?.name||'').trim().toLowerCase();
@@ -11330,11 +11354,16 @@
         const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
         const nameMatch=new RegExp('(?:^|[^a-z0-9_-])'+escaped+'(?:$|[^a-z0-9_-])','i').test(text);
         if(!ids.includes(id)&&!linkIds.includes(id)&&!nameMatch)continue;
+        if(wantCancel){
+          const cancel=rwphBalanceControlsV1664(scope,['no','cancel','back','no, cancel']).filter(b=>b!==el&&!b.closest('[data-w3b-fg]')&&['no','cancel','back','no, cancel'].includes(rwphBalanceSubmitLabelV1665(b)));
+          if(cancel.length!==1)return false;
+          cancelTargets.set(el,cancel[0]);
+        }
         return true;
       }
       return false;
     });
-    return matches.length===1?matches[0]:null;
+    return matches.length===1?(wantCancel?cancelTargets.get(matches[0]):matches[0]):null;
   }
   function rwphBalanceSwapV1664(btn,label,disabled=false) {
     if(!btn)return;
@@ -11359,7 +11388,7 @@
     return `
       <div class="rw-pay-all-wizard-page" data-pay-all-page="warning">
         <div class="rw-pay-all-balance-warning rw-pay-all-start-warning">
-          <div class="rw-pay-all-warning-copy rwph-next-action" data-pay-warning-copy="1"><b>Before every payment:</b> make sure Torn faction controls are set to <b>Add To Balance</b>, not Give money. Prefill Amount selects Add To Balance for each member. If TornW3B Vault Buttons interferes, turn off its Show buttons setting and reload Torn before paying. Review each payout and use separate Add Money and Confirm Add Money clicks.</div>
+          <div class="rw-pay-all-warning-copy rwph-next-action" data-pay-warning-copy="1"><b>Before every payment:</b> make sure Torn faction controls are set to <b>Add To Balance</b>, not Give money. Accept Warning selects Add To Balance; Prefill Amount checks and selects it again for each member. If TornW3B Vault Buttons interferes, turn off its Show buttons setting and reload Torn before paying. Review each payout and use separate Add Money and Confirm Add Money clicks.</div>
           <button type="button" class="rw-pay-all-accept-warning rwph-next-action" data-pay-warning-accept="1" aria-pressed="false">Accept Warning</button>
           <div class="rw-pay-all-warning-state" data-pay-warning-state="1">${count ? `${count} payment${count === 1 ? "" : "s"} ready. Accept the warning to unlock Start Payments.` : "No payable members were found."}</div>
           <button type="button" class="rw-pay-all-start-payments" data-pay-all-start="1" disabled aria-disabled="true">Start Payments</button>
@@ -11377,7 +11406,7 @@
     const amountDone = copiedState?.amount === true;
     const paymentStage = copiedState?.paymentStage || "add";
     const expectedAction = (paymentStage === "submitted" || paymentStage === "manual") ? "next" : paymentStage === "confirm" ? "confirm" : !nameDone ? "name" : (!amountDone ? "amount" : "add");
-    const last = safeIndex >= safeTotal - 1;
+    // Skip Payment is retained even on the final member card.
     return `
       <div class="rw-pay-all-wizard-page" data-pay-all-page="member" data-pay-all-member-index="${safeIndex}">
         <div class="rw-pay-all-progress">Payment <b>${safeIndex + 1}</b> of <b>${safeTotal}</b></div>
@@ -11386,16 +11415,18 @@
           <div class="rw-pay-all-payment-id">Torn ID: ${esc(id)}</div>
           <div class="rw-pay-all-payment-amount-label">Member payout amount</div>
           <div class="rw-pay-all-payment-amount">${money(payout)}</div>
-          <div class="rw-pay-all-copy-grid">
+          <div class="rw-pay-all-copy-grid" data-pay-action-stage="${paymentStage === "add" ? "prepare" : "single"}">
+            ${paymentStage === "add" ? `
             <button type="button" class="rw-pay-all-copy ${nameDone ? "rw-pay-all-copy-done" : ""} ${expectedAction === "name" ? "rwph-next-action" : ""}" data-pay-copy-name="${safeIndex}">${nameDone ? "Prefill Name / ID ✓" : "Prefill Name / ID"}</button>
-            <button type="button" class="rw-pay-all-copy ${amountDone ? "rw-pay-all-copy-done" : ""} ${expectedAction === "amount" ? "rwph-next-action" : ""}" data-pay-copy-amount="${safeIndex}" >${amountDone ? "Prefill Amount ✓" : "Prefill Amount"}</button>
-            <button type="button" class="rw-pay-all-copy rwph-balance-action-v1664 ${expectedAction === "add" || expectedAction === "confirm" ? "rwph-next-action" : ""}" data-pay-balance-action="${safeIndex}" ${(paymentStage === "submitted" || paymentStage === "manual") ? 'disabled aria-disabled="true"' : ''}>${paymentStage === "manual" ? "Manual review — locked" : paymentStage === "submitted" ? "Confirmation requested" : paymentStage === "confirm" ? "Confirm Add Money" : "Add Money"}</button>
+            <button type="button" class="rw-pay-all-copy ${amountDone ? "rw-pay-all-copy-done" : ""} ${expectedAction === "amount" ? "rwph-next-action" : ""}" data-pay-copy-amount="${safeIndex}" >${amountDone ? "Prefill Amount ✓" : "Prefill Amount"}</button>` : ""}
+            <button type="button" class="rw-pay-all-copy rwph-balance-action-v1664 ${paymentStage === "confirm" ? "rwph-balance-swap-v1664" : ""} ${expectedAction === "add" || expectedAction === "confirm" ? "rwph-next-action" : ""}" data-pay-balance-action="${safeIndex}" ${(paymentStage === "submitted" || paymentStage === "manual") ? 'disabled aria-disabled="true"' : ''}>${paymentStage === "manual" ? "Manual review — locked" : paymentStage === "submitted" ? "Confirmation requested" : paymentStage === "confirm" ? "Confirm Add Money" : "Add Money"}</button>
+            ${paymentStage === "confirm" ? `<button type="button" class="secondary rw-pay-all-copy rwph-balance-swap-v1664" data-pay-balance-cancel="${safeIndex}">Cancel Payment</button>` : ""}
           </div>
         </div>
-        <div class="rw-pay-all-member-hint">Prefill the member and amount, check Torn, then press Add Money and Confirm Add Money separately. Check Torn confirms success before continuing.</div>
+        <div class="rw-pay-all-member-hint">${paymentStage === "confirm" ? "Review Torn’s balance confirmation. Confirm Add Money to proceed, or Cancel Payment to cancel Torn’s prompt and restore this member’s preparation." : paymentStage === "submitted" || paymentStage === "manual" ? "Check Torn’s response before continuing. Reset is locked to avoid duplicate payments." : "Prefill the member and amount, then press Add Money. Use Reset to restart this member’s preparation."}</div>
         <div class="rw-pay-all-wizard-nav">
           <button type="button" class="secondary rw-pay-all-back" data-pay-all-back="1">Back</button>
-          <button type="button" class="primary rw-pay-all-next ${expectedAction === "next" ? "rwph-next-action" : ""}" data-pay-all-next="1" >${last ? "Finish Payments" : "Next Payment"}</button>
+          <button type="button" class="primary rw-pay-all-next ${expectedAction === "next" ? "rwph-next-action" : ""}" data-pay-all-next="1" >Skip Payment</button>
         </div>
       </div>`;
   }
@@ -11426,6 +11457,7 @@
     return `
       <div id="rw-pay-all-panel" class="rw-pay-all-panel" data-pay-warning-accepted="0" hidden>
         <button type="button" class="danger rw-pay-all-close" data-pay-all-close="1">×</button>
+        <button type="button" class="secondary rwph-pay-reset-v1668" data-pay-all-reset="1" aria-label="Reset current member payment preparation" title="Reset current member payment preparation" hidden><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 1 2.6 6.4"/><path d="M3 4v8h8"/></svg></button>
         <div class="rw-pay-all-head">
           <img class="rwph-dynamic-logo-icon rw-pay-all-logo" src="${rwphCurrentLogoIconUri()}" alt="RWPH">
           <div class="rw-pay-all-title">Ranked War Payouts</div>
@@ -11472,7 +11504,7 @@
     const state = panel.querySelector("[data-pay-warning-state]");
     if (state) {
       state.textContent = isAccepted
-        ? "Unlocked. Prefill Amount will select Add To Balance for each member. Verify every payout before confirmation."
+        ? "Unlocked. Add To Balance selected. Prefill Amount will check and select it again for each member. Verify every payout before confirmation."
         : "Please read and accept the warning to unlock Start Payments. Other controls remain available.";
     }
   }
@@ -11483,7 +11515,7 @@
 
   function rwphRequirePayAllWarningAccepted(panel, statusEl = null) {
     if (rwphIsPayAllWarningAccepted(panel)) return true;
-    rwphToastPanelInfo(statusEl && rwphCanWriteStatusText(statusEl) ? statusEl : null, "Click Accept Warning first. Prefill Amount selects Add To Balance for each member.", "warn", "RWPH Payments");
+    rwphToastPanelInfo(statusEl && rwphCanWriteStatusText(statusEl) ? statusEl : null, "Click Accept Warning to select Add To Balance first. Prefill Amount also selects it for each member.", "warn", "RWPH Payments");
     return false;
   }
 
@@ -11796,7 +11828,7 @@
   }
   async function rwphPrefillPayAllAmount(row) {
     const value=String(rwphPayAllRowAmount(row));
-    // Select mode only at this explicit member action, not at warning acceptance.
+    // Recheck mode for every member, even after warning acceptance.
     // Reacquire the current form after Torn's native mode change/render.
     let filled=false,reason='mode';
     if(await rwphSelectBalanceModeV1664()) {
@@ -11926,6 +11958,20 @@
       panel.dataset.rwphWizardMemberId = wizardState.page === 'member'
         ? String(safeRows[wizardState.index]?.id || '') : '';
       rwphSetWizardLayoutPageV1600(panel, wizardState.page);
+      const reset=panel.querySelector('[data-pay-all-reset]');
+      if(reset){
+        const current=wizardState.copied[wizardState.index];
+        reset.hidden=wizardState.page!=='member';
+        reset.disabled=wizardState.balanceBusy||!current||['submitted','manual'].includes(current.paymentStage);
+        reset.setAttribute('aria-disabled',String(reset.disabled));
+        panel.dataset.payResetVisible=reset.hidden?'0':'1';
+      }
+    };
+    const advanceMember=(index)=>{
+      wizardState.advanced[index]=true;
+      if(index>=safeRows.length-1) wizardState.page="complete";
+      else wizardState.index=index+1;
+      renderWizard();
     };
     panel.__rwphRenderPayAllWizardV1600 = renderWizard;
     rwphSetWizardLayoutPageV1600(panel, 'warning');
@@ -11942,14 +11988,48 @@
       const acceptWarningBtn = e.target.closest?.("[data-pay-warning-accept]");
       if (acceptWarningBtn) {
         if (!e.isTrusted || acceptWarningBtn.disabled || wizardState.balanceBusy) return;
-        rwphSetPayAllWarningAccepted(panel,true);
-        requestWizardFit();
+        wizardState.balanceBusy=true;
+        acceptWarningBtn.disabled=true;
+        try {
+          const selected=await rwphSelectBalanceModeV1664();
+          if(!panel.isConnected)return;
+          rwphSetPayAllWarningAccepted(panel,selected);
+          if(!selected)rwphShowToast("Add To Balance could not be verified. Select it in Torn and retry Accept Warning.","warn","RWPH Payments");
+          else if(rwphBalanceCompanionConflictV1667())rwphShowToast(rwphBalanceConflictMessageV1667,"warn","RWPH Payments");
+        } finally {wizardState.balanceBusy=false;if(panel.isConnected){rwphSetPayAllWarningAccepted(panel,rwphIsPayAllWarningAccepted(panel));requestWizardFit();}}
+        return;
+      }
+
+      const resetBtn=e.target.closest?.('[data-pay-all-reset],[data-pay-balance-cancel]');
+      if(resetBtn){
+        if(!e.isTrusted||resetBtn.disabled||wizardState.balanceBusy||wizardState.page!=='member')return;
+        const index=wizardState.index,state=wizardState.copied[index],row=safeRows[index];
+        if(!state||['submitted','manual'].includes(state.paymentStage))return;
+        if(resetBtn.hasAttribute('data-pay-balance-cancel')&&(Number(resetBtn.dataset.payBalanceCancel)!==index||state.paymentStage!=='confirm'))return;
+        wizardState.balanceBusy=true;resetBtn.disabled=true;
+        try {
+          if(state.paymentStage==='confirm'){
+            // Reset must never silently reopen a payment that may already have been sent.
+            // Only cancel a unique verified native prompt; otherwise keep the lock.
+            const cancel=rwphBalanceConfirmTargetV1664(row,state.pending,true);
+            const yes=rwphBalanceConfirmTargetV1664(row,state.pending);
+            if(!cancel||!yes){rwphShowToast("Cannot safely cancel: the matching native confirmation is missing or unclear. Check Torn before continuing; RWPH will not reopen a possibly submitted payment.","warn","RWPH Payments");return;}
+            cancel.click();
+            let closed=false;
+            for(let i=0;i<25;i++){
+              await new Promise(r=>setTimeout(r,100));
+              if(!rwphSendHelperVisible(cancel)&&!rwphSendHelperVisible(yes)&&!rwphBalanceConfirmTargetV1664(row,state.pending)&&rwphBalanceFormV1664()) {closed=true;break;}
+            }
+            if(!closed){rwphShowToast("Torn cancellation could not be verified. This payment has not been reset.","warn","RWPH Payments");return;}
+          }
+          wizardState.copied[index]={name:false,amount:false,paymentStage:'add',pending:null};
+        }finally{wizardState.balanceBusy=false;if(panel.isConnected)renderWizard();}
         return;
       }
 
       const startBtn = e.target.closest?.("[data-pay-all-start]");
       if (startBtn) {
-        if (!safeRows.length || !rwphIsPayAllWarningAccepted(panel)) return;
+        if (!safeRows.length || wizardState.balanceBusy || !rwphIsPayAllWarningAccepted(panel)) return;
         wizardState.page = "member";
         wizardState.index = 0;
         renderWizard();
@@ -11959,6 +12039,9 @@
       const backBtn = e.target.closest?.("[data-pay-all-back]");
       if (backBtn) {
         if(wizardState.balanceBusy)return;
+        if(wizardState.page==='member'&&wizardState.copied[wizardState.index]?.paymentStage==='confirm'){
+          rwphShowToast("Use Cancel Payment or finish the current confirmation before going back.","warn","RWPH Payments");return;
+        }
         if (wizardState.page === "complete") {
           wizardState.page = "member";
           wizardState.index = Math.max(0, safeRows.length - 1);
@@ -11974,20 +12057,19 @@
 
       const nextBtn = e.target.closest?.("[data-pay-all-next]");
       if (nextBtn) {
-        if (!safeRows.length || wizardState.page !== "member") return;
+        if (!e.isTrusted || !safeRows.length || wizardState.page !== "member" || wizardState.balanceBusy) return;
         const index = Math.max(0, Math.min(safeRows.length - 1, Number(wizardState.index || 0)));
-        if(wizardState.balanceBusy)return;
         if(wizardState.copied[index]?.paymentStage==='confirm') {
-          // User may have completed the native confirmation manually. Never resubmit this row.
-          wizardState.copied[index].paymentStage='manual';wizardState.copied[index].pending=null;
+          // Do not leave a live confirmation aimed at the skipped member.
+          const current=wizardState.copied[index];
+          const yes=rwphBalanceConfirmTargetV1664(safeRows[index],current.pending);
+          if(yes || !rwphBalanceFormV1664()) {
+            rwphShowToast("Use Cancel Payment before skipping, or verify the payment manually in Torn.","warn","RWPH Payments");return;
+          }
+          // A native confirmation may have been completed manually. Keep the row locked.
+          current.paymentStage='manual';current.pending=null;
         }
-        wizardState.advanced[index] = true;
-        if (index >= safeRows.length - 1) {
-          wizardState.page = "complete";
-        } else {
-          wizardState.index = index + 1;
-        }
-        renderWizard();
+        advanceMember(index);
         return;
       }
 
@@ -12043,9 +12125,11 @@
             // One native action only. Do not retry automatically, even on a delayed response.
             state.pending=pending;state.paymentStage="confirm";
             target.click();
-            rwphBalanceSwapV1664(balanceBtn,"Confirm Add Money");
-            requestWizardFit();
-          } finally {wizardState.balanceBusy=false;}
+            const grid=balanceBtn.closest('.rw-pay-all-copy-grid');
+            if(grid?.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+              try {await grid.animate([{opacity:1},{opacity:0}],{duration:130,fill:'forwards'}).finished;} catch(_){}
+            }
+          } finally {wizardState.balanceBusy=false;if(panel.isConnected)renderWizard();}
           return;
         }
         const target=rwphBalanceConfirmTargetV1664(row,state.pending);
@@ -12053,10 +12137,20 @@
         wizardState.balanceBusy=true;
         // Lock before clicking so a second user click cannot submit the same row twice.
         state.paymentStage="submitted";state.pending=null;
-        rwphBalanceSwapV1664(balanceBtn,"Confirmation requested",true);
-        try {target.click();} finally {wizardState.balanceBusy=false;}
-        panel.querySelector('[data-pay-all-next]')?.classList.add('rwph-next-action');
-        rwphShowToast("Confirmation requested. Check Torn's response before going to the next member.","info","RWPH Payments");
+        balanceBtn.disabled=true;
+        let confirmationClicked=false;
+        try {
+          target.click();
+          // Keep the submitted row locked, but do not claim the transfer succeeded.
+          confirmationClicked=true;
+        } catch (_) {
+          rwphShowToast("Torn confirmation could not be activated. Check Torn before continuing; this payment remains locked for safety.","warn","RWPH Payments");
+          return;
+        } finally {
+          wizardState.balanceBusy=false;
+          if(panel.isConnected){if(confirmationClicked)advanceMember(index);else renderWizard();}
+        }
+        rwphShowToast("Confirmation requested. Check Torn's response before making another payment.","info","RWPH Payments");
         return;
       }
 
