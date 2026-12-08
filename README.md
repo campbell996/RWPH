@@ -1,6 +1,6 @@
 # Ranked War Payout Helper (RWPH)
 
-<p align="center"><strong>Version 1. This version uses a multi panel layout system built inline directly with torns ui. </strong></p>
+<p align="center"><strong>Version 1. This version uses a multi panel layout system built directly inline with torns ui. </strong></p>
 <p align="center">
   <a href="https://www.tampermonkey.net/script_installation.php#url=https://github.com/campbell996/RWPH/raw/refs/heads/main/rwph-inline.user.js">
     <img src="https://img.shields.io/badge/Download%20Here-Install%20%2F%20Update%20RWPH-00ff66?style=for-the-badge&labelColor=06111f&color=00ff66" alt="Download / Update RWPH">
@@ -12,6 +12,14 @@
     <img src="https://img.shields.io/badge/Download%20Here-Install%20%2F%20Update%20RWPH-00ff66?style=for-the-badge&labelColor=06111f&color=00ff66" alt="Download / Update RWPH-sidebar">
   </a>
 </p>
+
+<p align="center"><strong>Version 1 Pda Install. This version uses a multi panel layout system built directly inline with torns ui. </strong></p>
+<p align="center"><strong>Copy and paste below into your Pda user scripts. click the + symbol then configure the remote load/update remote URL. ...COPY URL BELOW... </strong></p>
+<p align="center"><strong>https://github.com/campbell996/RWPH/raw/refs/heads/main/rwph-inline.user.js </strong></p>
+
+<p align="center"><strong>Version 2 Pda Install. This version uses a multi panel layout system built with multiple moveable/resizable panels. </strong></p>
+<p align="center"><strong>Copy and paste below into your Pda user scripts. click the + symbol then configure the remote load/update remote URL. ...COPY URL BELOW... </strong></p>
+<p align="center"><strong>https://raw.githubusercontent.com/campbell996/RWPH/refs/heads/main/rwph.user.js </strong></p>
 
 <p align="center"><strong>For PDA Install click-hold the download/install button and copy the link url and paste it in the pda remote url when adding a script. </strong></p>
 
