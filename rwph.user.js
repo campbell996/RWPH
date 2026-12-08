@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.670
+// @version      1.1.671
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -3877,7 +3877,7 @@
 
   function rwphPanelThemePresets() {
     return {
-      rwphGold: rwphBuildFourColourTheme("RWPH Gold", "#0d0f11", "#20252a", "#f4f5f6", "#e9bd4e"),
+      tornMatch: rwphBuildFourColourTheme("Torn Colour Match", "#222222", "#333333", "#eeeeee", "#888888"),
       tornCrimson: rwphBuildFourColourTheme("Torn Crimson", "#0d0b0c", "#23191c", "#fff2f4", "#e34b5f"),
       cyberBlue: rwphBuildFourColourTheme("Cyber Blue", "#081018", "#172637", "#eef9ff", "#38bdf8"),
       emeraldOps: rwphBuildFourColourTheme("Emerald Ops", "#08110d", "#17281f", "#eefaf3", "#45d483"),
@@ -3935,12 +3935,12 @@
     const version = "rwph-three-colour-only-v1";
     try {
       const presets = rwphPanelThemePresets();
-      let saved = String(GM_getValue(PANEL_THEME_STORAGE_KEY, "rwphGold") || "rwphGold");
+      let saved = String(GM_getValue(PANEL_THEME_STORAGE_KEY, "tornMatch") || "tornMatch");
       if (saved === "custom") {
         const raw = String(GM_getValue(PANEL_CUSTOM_THEME_STORAGE_KEY, "") || "").trim();
-        if (!raw) saved = "rwphGold";
+        if (!raw) saved = "tornMatch";
       } else if (!presets[saved]) {
-        saved = "rwphGold";
+        saved = "tornMatch";
       }
       GM_setValue(PANEL_THEME_STORAGE_KEY, saved);
       GM_setValue(PANEL_THEME_SYSTEM_STORAGE_KEY, version);
@@ -3948,13 +3948,13 @@
   }
 
   function rwphGetPanelThemeKey() {
-    const saved = String(GM_getValue(PANEL_THEME_STORAGE_KEY, "rwphGold") || "rwphGold");
+    const saved = String(GM_getValue(PANEL_THEME_STORAGE_KEY, "tornMatch") || "tornMatch");
     const presets = rwphPanelThemePresets();
     if (saved === "custom") {
       const raw = String(GM_getValue(PANEL_CUSTOM_THEME_STORAGE_KEY, "") || "").trim();
       if (raw) return "custom";
     }
-    return presets[saved] ? saved : "rwphGold";
+    return presets[saved] ? saved : "tornMatch";
   }
 
   function rwphNormalizeHexColour(value, fallback = "#e9bd4e") {
@@ -3995,19 +3995,19 @@
   }
 
   function rwphThemeMasterColours(theme = null) {
-    const t = theme || rwphPanelThemePresets().rwphGold;
+    const t = theme || rwphPanelThemePresets().tornMatch;
     // v1.1.529: the visible theme system has three master colours only.
     // Base controls both the page/panel body and raised surfaces; subtle depth is
     // derived automatically so users never need separate Body and Surface pickers.
-    const base = rwphNormalizeHexColour(t?.masterColours?.base || t?.masterColours?.body || t?.bg || "#0d0f11", "#0d0f11");
-    const text = rwphNormalizeHexColour(t?.masterColours?.text || t?.text || "#f4f5f6", "#f4f5f6");
-    const outline = rwphNormalizeHexColour(t?.masterColours?.outline || t?.accent || "#e9bd4e", "#e9bd4e");
+    const base = rwphNormalizeHexColour(t?.masterColours?.base || t?.masterColours?.body || t?.bg || "#222222", "#222222");
+    const text = rwphNormalizeHexColour(t?.masterColours?.text || t?.text || "#eeeeee", "#eeeeee");
+    const outline = rwphNormalizeHexColour(t?.masterColours?.outline || t?.accent || "#888888", "#888888");
     const surface = rwphMixHexColour(base, text, 0.085);
     return { base, body: base, surface, text, outline };
   }
 
   function rwphGetCustomThemeMasterColours() {
-    const fallback = rwphThemeMasterColours(rwphPanelThemePresets().rwphGold);
+    const fallback = rwphThemeMasterColours(rwphPanelThemePresets().tornMatch);
     try {
       const raw = GM_getValue(PANEL_CUSTOM_THEME_STORAGE_KEY, "");
       const parsed = raw && typeof raw === "object" ? raw : (String(raw || "").trim() ? JSON.parse(String(raw)) : null);
@@ -4022,7 +4022,7 @@
   }
 
   function rwphCustomThemeFromMasterColours(master = {}) {
-    const defaults = rwphThemeMasterColours(rwphPanelThemePresets().rwphGold);
+    const defaults = rwphThemeMasterColours(rwphPanelThemePresets().tornMatch);
     const base = rwphNormalizeHexColour(master.base || master.body || master.surface, defaults.base);
     const text = rwphNormalizeHexColour(master.text, defaults.text);
     const outline = rwphNormalizeHexColour(master.outline, defaults.outline);
@@ -4084,7 +4084,7 @@
     const presets = rwphPanelThemePresets();
     const chosenKey = String(key || rwphGetPanelThemeKey());
     if (chosenKey === "custom") return rwphCustomThemeFromMasterColours(rwphGetCustomThemeMasterColours());
-    return presets[chosenKey] || presets.rwphGold;
+    return presets[chosenKey] || presets.tornMatch;
   }
 
   function rwphBestContrastText(hex) {
@@ -4440,8 +4440,8 @@
   }
 
   function rwphColourThemeLabel(key = rwphGetPanelThemeKey()) {
-    const chosen = rwphGetPanelThemePreset(key || "rwphGold");
-    return chosen?.label || "RWPH Gold";
+    const chosen = rwphGetPanelThemePreset(key || "tornMatch");
+    return chosen?.label || "Torn Colour Match";
   }
   const rwphLayoutThemeLabel = rwphColourThemeLabel;
 
@@ -4725,9 +4725,9 @@
   }
 
   function rwphSetLayoutThemeChoice(themeKey) {
-    const requested = String(themeKey || "rwphGold");
+    const requested = String(themeKey || "tornMatch");
     const presets = rwphPanelThemePresets();
-    const nextKey = presets[requested] ? requested : "rwphGold";
+    const nextKey = presets[requested] ? requested : "tornMatch";
     GM_setValue(PANEL_THEME_STORAGE_KEY, nextKey);
     rwphApplyPanelThemeChoice();
     rwphApplyLogoChoice();
@@ -4739,7 +4739,7 @@
     const key = rwphGetPanelThemeKey();
     document.querySelectorAll?.("#rw-current-layout-label").forEach((el) => { el.textContent = rwphLayoutThemeLabel(key); });
     document.querySelectorAll?.("[data-rwph-layout-theme-choice]").forEach((btn) => {
-      const active = String(btn.dataset.rwphLayoutThemeChoice || "rwphGold") === key;
+      const active = String(btn.dataset.rwphLayoutThemeChoice || "tornMatch") === key;
       btn.classList.toggle("primary", active);
       btn.classList.toggle("secondary", !active);
       btn.setAttribute("aria-pressed", active ? "true" : "false");
@@ -4868,7 +4868,7 @@
 
     panel.querySelector("#rwph-layout-theme-close")?.addEventListener("click", rwphClosePanelThemePicker);
     panel.querySelector("[data-rwph-theme-preset]")?.addEventListener("change", (event) => {
-      const id = String(event.target.value || "rwphGold");
+      const id = String(event.target.value || "tornMatch");
       if (id === "custom") {
         rwphSetCustomThemeMasterColours(rwphGetCustomThemeMasterColours(), false);
       } else {
@@ -4900,13 +4900,13 @@
     });
 
     panel.querySelector("[data-rwph-theme-reset]")?.addEventListener("click", () => {
-      GM_setValue(PANEL_THEME_STORAGE_KEY, "rwphGold");
+      GM_setValue(PANEL_THEME_STORAGE_KEY, "tornMatch");
       GM_setValue(PANEL_CUSTOM_THEME_STORAGE_KEY, "");
       rwphApplyPanelThemeChoice();
       rwphApplyLogoChoice();
       rwphUpdateLayoutThemeButtons();
       rwphUpdateCustomColourPickerUi();
-      rwphShowToast("RWPH theme reset to RWPH Gold.", "info", "RWPH Theme / Colours");
+      rwphShowToast("RWPH theme reset to Torn Colour Match.", "info", "RWPH Theme / Colours");
     });
     panel.querySelector("[data-rwph-theme-use-current]")?.addEventListener("click", () => {
       const current = rwphThemeMasterColours(rwphGetPanelThemePreset(rwphGetPanelThemeKey()));
@@ -13198,12 +13198,43 @@
         #rwph-xanax-send-status .rwph-xanax-wizard-list{margin:0;padding-left:20px;display:grid;gap:6px;}
         @media(max-width:760px),(pointer:coarse){#rwph-xanax-send-status .rwph-xanax-review-grid>div{grid-template-columns:1fr!important;}#rwph-xanax-send-status .rwph-xanax-scroll{padding:7px!important;}#rwph-xanax-send-status .rwph-xanax-wizard-card{padding:9px!important;}}
         @media(prefers-reduced-motion:reduce){#rwph-xanax-send-status .rwph-helper-expected-action{animation:none!important;}}
+      
+        /* v1.1.671: Licence failures retain a dedicated semantic colour in every theme. */
+        body #rwph-xanax-send-status .rwph-xanax-wizard-page .rwph-xanax-failure-v1671,
+        body #rwph-xanax-send-status.rwph-secondary-panel-v1529 .rwph-xanax-helper-message.rwph-xanax-helper-error,
+        body #rwph-xanax-send-status .rwph-xanax-helper-message.rwph-xanax-helper-error{display:block!important;box-sizing:border-box!important;max-width:100%!important;min-width:0!important;padding:12px!important;background:#3b1519!important;color:#fff4f4!important;border:2px solid #ff737b!important;border-left-width:5px!important;border-radius:8px!important;font-size:14px!important;font-weight:700!important;line-height:1.5!important;text-align:left!important;white-space:normal!important;overflow-wrap:anywhere!important;box-shadow:0 2px 10px rgba(0,0,0,.25)!important;}
+        body #rwph-xanax-send-status .rwph-xanax-failure-heading-v1671{display:block!important;color:#ffb7bc!important;font-size:12px!important;font-weight:900!important;letter-spacing:.045em!important;margin:0 0 4px!important;}
+        body #rwph-xanax-send-status .rwph-xanax-failure-text-v1671{display:block!important;color:#fff4f4!important;font-size:14px!important;font-weight:700!important;line-height:1.5!important;overflow-wrap:anywhere!important;}
       </style>
       <button id="rwph-close-helper" class="danger" type="button" title="Close" aria-label="Close Licence Payment Wizard">×</button>
       <div id="rwph-payment-helper-title"><img class="rwph-dynamic-logo-icon rwph-payment-helper-logo" src="${rwphCurrentLogoIconUri()}" alt="RWPH"><span class="rwph-payment-helper-title-text">Licence Payment Wizard</span></div>
       <div class="rwph-xanax-scroll">
         <div class="rwph-xanax-wizard-stage" data-rwph-payment-helper-stage></div>
       </div>`;
+  }
+
+  // Persistent, page-scoped failure display; independent of the global toast and theme.
+  function rwphLicenceFailureV1671(box, state, reveal = false) {
+    const page = box.querySelector('.rwph-xanax-wizard-page');
+    if (!page) return;
+    const previous = page.querySelector('.rwph-xanax-failure-v1671');
+    if (previous) previous.remove();
+    const failure = state.licenceFailure;
+    if (!failure || failure.page !== state.page) return;
+    const alert = document.createElement('div');
+    alert.className = 'rwph-xanax-failure-v1671';
+    alert.setAttribute('role','alert');
+    alert.setAttribute('aria-atomic','true');
+    const heading = document.createElement('strong');
+    heading.className = 'rwph-xanax-failure-heading-v1671';
+    heading.textContent = 'ACTION FAILED — CHECK BEFORE CONTINUING';
+    const message = document.createElement('div');
+    message.className = 'rwph-xanax-failure-text-v1671';
+    message.textContent = failure.message;
+    alert.append(heading, message);
+    const progress = page.querySelector('.rwph-xanax-wizard-progress');
+    if (progress) progress.after(alert); else page.prepend(alert);
+    if (reveal) { try { alert.scrollIntoView({block:'nearest',behavior:'auto'}); } catch (_) {} }
   }
 
   function rwphRenderPaymentHelperWizardV1568(box) {
@@ -13215,6 +13246,10 @@
     if (!state.code) state.amount = rwphGroupLicenceQuoteV1625(state).amount;
     if(rwphLicenceSubmissionLockedV1661(state))state.page="review";
     stage.innerHTML = rwphPaymentHelperWizardPageHtmlV1568(state);
+    // Static setup/alliance errors also have an accessible alert role.
+    stage.querySelectorAll('.rwph-xanax-helper-error').forEach(el=>el.setAttribute('role','alert'));
+    if (state.licenceFailure && state.licenceFailure.page !== state.page) state.licenceFailure = null;
+    rwphLicenceFailureV1671(box,state);
     rwphSetWizardLayoutPageV1600(box, state.page);
     try { box.querySelector(".rwph-xanax-scroll")?.scrollTo?.({ top: 0, behavior: "auto" }); } catch (_) {}
   }
@@ -13346,6 +13381,22 @@
         return;
       }
       if (!state) return;
+      const actionPage = state.page;
+      // Clear a previous failure only when retrying a wizard control or navigating.
+      if (!target.disabled && !state.confirming) {
+        state.licenceFailure = null;
+        rwphLicenceFailureV1671(box,state);
+      }
+      const notify = (message, mode='info', title='RWPH Licence Payment Wizard') => {
+        if (['warn','warning','error'].includes(mode)) {
+          if (box.isConnected && box.__rwphPaymentWizardState === state && state.page === actionPage) {
+            state.licenceFailure = {page:state.page,message:String(message || 'The action could not be completed. Check Torn and try again.')};
+            rwphLicenceFailureV1671(box,state,true);
+          }
+          return;
+        }
+        rwphShowToast(message,mode,title);
+      };
       if(target.id==='rwph-payment-helper-new-purchase'){
         e.preventDefault();
         if(!e.isTrusted||!rwphLicenceSubmissionLockedV1661(state))return;
@@ -13359,7 +13410,7 @@
         if (state.canEditFactions === false || state.allianceLoading) return;
         const input = box.querySelector('#rwph-alliance-search-input');
         state.factionSearch = String(input?.value || state.factionSearch || '').trim();
-        if (!state.factionSearch) { rwphShowToast('Enter a faction name or ID.', 'warning', 'Alliance Factions'); return; }
+        if (!state.factionSearch) { notify('Enter a faction name or ID.', 'warning', 'Alliance Factions'); return; }
         if (state.setupPreview) {
           state.factionResults = [{ id: '1000003', name: 'Example Alliance Faction' }];
           state.searchMessage = 'Admin Setup preview — example search results.';
@@ -13373,7 +13424,7 @@
           } catch (err) {
             state.factionResults = [];
             state.searchMessage = String(err?.message || err);
-            rwphShowToast(state.searchMessage, 'error', 'Alliance Factions');
+            notify(state.searchMessage, 'error', 'Alliance Factions');
           } finally { target.disabled = false; }
         }
         rwphRenderPaymentHelperWizardV1568(box);
@@ -13411,13 +13462,13 @@
         const situation=state.setupPreview?{target:null,phase:action}:rwphLicenceNativeSituationV1662(state,action);
         const native=situation.target;
         if(!native&&!state.setupPreview&&situation.phase!=='ready'){
-          rwphShowToast(situation.reason||'Matching Xanax control unavailable. Use Torn\u2019s visible control manually; do not send twice.','warning','RWPH Licence Payment Wizard');return;
+          notify(situation.reason||'Matching Xanax control unavailable. Use Torn\u2019s visible control manually; do not send twice.','warning','RWPH Licence Payment Wizard');return;
         }
         if(action==='confirm')rwphLicenceLockV1661(state);
         if(action==='send')state.sendRequested=true;
         if(native)native.click(); // one native click; never chain another action
         if(situation.phase==='drugs'||situation.phase==='row'){
-          rwphShowToast(situation.phase==='drugs'?'Drugs opened. Press Open Xanax again when the list loads.':'Xanax row opened. Press Open Xanax again to open its send form.','info','RWPH Licence Payment Wizard');return;
+          notify(situation.phase==='drugs'?'Drugs opened. Press Open Xanax again when the list loads.':'Xanax row opened. Press Open Xanax again to open its send form.','info','RWPH Licence Payment Wizard');return;
         }
         if(action==='open-send'||action==='open-message'){
           if(!state.setupPreview&&situation.phase!=='ready'){
@@ -13428,7 +13479,7 @@
               if(rwphLicenceNativeSituationV1662(state,action).phase==='ready'){ready=true;break;}
               await rwphSendHelperSleep(100);
             }
-            if(!ready){target.disabled=false;rwphShowToast('Torn has not opened the expected field yet. Check the native form, then try again.','warning','RWPH Licence Payment Wizard');return;}
+            if(!ready){target.disabled=false;notify('Torn has not opened the expected field yet. Check the native form, then try again.','warning','RWPH Licence Payment Wizard');return;}
           }
           state.page=rwphPaymentHelperNextPageV1568(state);
         }
@@ -13448,13 +13499,13 @@
         e.preventDefault();
         if (state.mode === 'alliance' && (state.page === 'alliance' || state.page === 'amount')) {
           if (state.allianceLoading || (!state.setupPreview && !state.allianceLoaded)) {
-            rwphShowToast('Load your existing Alliance Licence before continuing.', 'warning', 'Alliance Licence'); return;
+            notify('Load your existing Alliance Licence before continuing.', 'warning', 'Alliance Licence'); return;
           }
           if (state.allianceLoadError) {
-            rwphShowToast(state.allianceLoadError, 'error', 'Alliance Licence'); return;
+            notify(state.allianceLoadError, 'error', 'Alliance Licence'); return;
           }
           if ((state.selectedFactions || []).length < 1) {
-            rwphShowToast('Add at least one other faction before buying an Alliance Licence.', 'warning', 'Alliance Licence'); return;
+            notify('Add at least one other faction before buying an Alliance Licence.', 'warning', 'Alliance Licence'); return;
           }
         }
         if (state.page === 'amount') {
@@ -13492,9 +13543,9 @@
                   mode: state.purchaseAction, createdAtMs: Date.now(), source: 'confirmed-group-licence' }));
                 startAutoPaymentCheck(getPaymentUserKey(), state.purchaseAction);
               }
-              rwphShowToast(`Price confirmed: ${state.amount} Xanax for ${state.durationDays} days. Send the exact amount with your payment code.`, 'info', 'RWPH Payment');
+              notify(`Price confirmed: ${state.amount} Xanax for ${state.durationDays} days. Send the exact amount with your payment code.`, 'info', 'RWPH Payment');
             } catch (err) {
-              rwphShowToast(String(err?.message || err), 'error', 'Licence setup'); return;
+              notify(String(err?.message || err), 'error', 'Licence setup'); return;
             } finally {
               state.confirming = false;
               if (target.isConnected) { target.disabled = false; target.textContent = previousLabel; }
@@ -13549,7 +13600,7 @@
         state[task.flag] = !!res.ok;
         if (res.ok) state.page = rwphPaymentHelperNextPageV1568(state);
         rwphRenderPaymentHelperWizardV1568(box);
-        rwphShowToast(res.ok ? 'Prefill completed. Review the Torn fields before sending.' : res.error, res.ok ? 'info' : 'warn', 'RWPH Licence Payment Wizard');
+        notify(res.ok ? 'Prefill completed. Review the Torn fields before sending.' : res.error, res.ok ? 'info' : 'warn', 'RWPH Licence Payment Wizard');
         return;
       }
     });
