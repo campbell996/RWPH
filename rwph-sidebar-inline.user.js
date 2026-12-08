@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper — Sidebar Inline UI
 // @namespace    RankedWarPayoutHelper.SidebarInlineUI
 // @author       Evil_Panda_420
-// @version      1.1.656
+// @version      1.1.658
 // @description  Sidebar UI with dedicated early Torn PDA launcher startup and diagnostic support; same normal RWPH faction-header position.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -23,6 +23,115 @@
   const RWPH_INLINE_SIDEBAR_649 = true;
   const rwphInline649 = {slot:null,active:null,items:new Set(),queued:false,observer:null,anchor:null,mode:null};
   
+  // Inline-only hover hygiene: never modify Torn controls or usable ARIA labels.
+  // Strip native button hover labels before they can open, including buttons
+  // inside Results' Shadow DOM, without touching native Torn UI.
+  const rwphInline658HelpState={button:null,bubble:null,pinned:false,hideTimer:null};
+  function rwphInline658IsOurs(node){
+    if(!(node instanceof Element))return false;
+    let target=node;
+    for(let i=0;i<5&&target;i++){
+      if(target.closest?.('#rwph-inline-slot,#rwph-info-popup-panel-live,.rwph-info-popup-panel,#rwph-sidebar-workspace,#rw-payout-helper'))return true;
+      const root=target.getRootNode?.();
+      target=root instanceof ShadowRoot?root.host:null;
+    }
+    return false;
+  }
+  function rwphInline658ClearTip(el){
+    if(!(el instanceof Element))return;
+    const title=el.getAttribute('title');
+    if(title){
+      if(el.matches('button,[role="button"]') && !el.getAttribute('aria-label') && !el.textContent.trim())el.setAttribute('aria-label',title);
+      el.removeAttribute('title');
+    }
+    for(const key of ['data-tooltip','data-tippy-content','data-original-title','data-bs-original-title']){
+      if(el.hasAttribute(key))el.removeAttribute(key);
+    }
+  }
+  function rwphInline658CleanButtons(root){
+    if(!(root instanceof Element || root instanceof ShadowRoot || root instanceof Document))return;
+    if(root instanceof Element && root.matches('button,[role="button"]'))rwphInline658ClearTip(root);
+    root.querySelectorAll?.('button,[role="button"]').forEach(rwphInline658ClearTip);
+    // The Results view has a separate Shadow DOM, which may contain buttons.
+    root.querySelectorAll?.('*').forEach(el=>{if(el.shadowRoot)rwphInline658CleanButtons(el.shadowRoot);});
+  }
+  function rwphInline658OwnHover(event){
+    const path=event.composedPath?.()||[];
+    const button=path.find(el=>el instanceof Element && el.matches?.('button,[role="button"]'));
+    if(!button || !rwphInline658IsOurs(button))return;
+    rwphInline658ClearTip(button);
+    // Avoid inherited title hover labels on panel headers and button wrappers.
+    let el=button.parentElement;
+    while(el && el.id!=='rwph-inline-slot'){
+      if(el.hasAttribute('title'))el.removeAttribute('title');
+      if(el.dataset?.rwphInlinePane==='1')break;
+      el=el.parentElement;
+    }
+  }
+  function rwphInline658CloseHelp(){
+    clearTimeout(rwphInline658HelpState.hideTimer);
+    rwphInline658HelpState.button?.removeAttribute('aria-describedby');
+    rwphInline658HelpState.bubble?.remove();
+    rwphInline658HelpState.button=null;rwphInline658HelpState.bubble=null;rwphInline658HelpState.pinned=false;
+  }
+  function rwphInline658PositionHelp(){
+    const state=rwphInline658HelpState;
+    if(!state.button?.isConnected||!state.bubble){rwphInline658CloseHelp();return;}
+    const rect=state.button.getBoundingClientRect(),bubble=state.bubble;
+    const max=Math.max(190,Math.min(340,window.innerWidth-18));
+    bubble.style.maxWidth=max+'px';
+    const width=Math.min(max,bubble.getBoundingClientRect().width||max);
+    const x=Math.max(8,Math.min(window.innerWidth-width-8,rect.left+rect.width/2-width/2));
+    const height=bubble.getBoundingClientRect().height;
+    const below=window.innerHeight-rect.bottom >= Math.min(height+14,190) || rect.top<height+20;
+    const y=below?rect.bottom+12:Math.max(8,rect.top-height-12);
+    bubble.style.left=Math.round(x)+'px';bubble.style.top=Math.round(y)+'px';
+    bubble.dataset.side=below?'bottom':'top';
+    bubble.style.setProperty('--rwph-bubble-arrow-x',Math.max(12,Math.min(width-12,rect.left+rect.width/2-x))+'px');
+  }
+  function rwphInline658ShowHelp(button,help,{pin=false}={}){
+    const s=rwphInline658HelpState;
+    clearTimeout(s.hideTimer);
+    if(s.button===button && s.bubble?.isConnected){
+      if(pin && s.pinned){rwphInline658CloseHelp();return;}
+      s.pinned ||= pin;
+      rwphInline658PositionHelp();return;
+    }
+    rwphInline658CloseHelp();
+    const bubble=document.createElement('div');
+    bubble.id='rwph-inline-advanced-help-bubble';bubble.className='rwph-inline-advanced-help-bubble';
+    bubble.setAttribute('role','tooltip');
+    const heading=document.createElement('strong');heading.textContent=String(help?.title||'Advanced Setting');
+    const body=document.createElement('span');body.textContent=rwphAdvancedHelpText(help);
+    bubble.append(heading,body);document.body.appendChild(bubble);
+    s.button=button;s.bubble=bubble;s.pinned=pin;
+    button.setAttribute('aria-describedby',bubble.id);
+    bubble.addEventListener('pointerenter',()=>clearTimeout(s.hideTimer));
+    bubble.addEventListener('pointerleave',()=>rwphInline658ScheduleHideHelp());
+    rwphInline658PositionHelp();
+  }
+  function rwphInline658ScheduleHideHelp(){
+    const s=rwphInline658HelpState;
+    if(s.pinned)return;
+    clearTimeout(s.hideTimer);
+    s.hideTimer=setTimeout(()=>{if(!s.pinned)rwphInline658CloseHelp();},160);
+  }
+  function rwphInline658Install(){
+    if(window.__rwphInline658Installed)return;
+    window.__rwphInline658Installed=true;
+    document.addEventListener('pointerover',rwphInline658OwnHover,true);
+    document.addEventListener('click',event=>{
+      if(!rwphInline658HelpState.bubble)return;
+      const p=event.composedPath?.()||[];
+      if(p.includes(rwphInline658HelpState.bubble)||p.includes(rwphInline658HelpState.button))return;
+      rwphInline658CloseHelp();
+    },true);
+    document.addEventListener('keydown',event=>{if(event.key==='Escape')rwphInline658CloseHelp();},true);
+    window.addEventListener('resize',rwphInline658PositionHelp,{passive:true});
+    window.addEventListener('scroll',rwphInline658PositionHelp,{capture:true,passive:true});
+  }
+  rwphInline658Install();
+
   function rwphInline649Root() {
     return document.querySelector('#mainContainer')||document.querySelector('[class*="content-wrapper"]')||
       document.querySelector('main')||document.querySelector('#content')||document.body;
@@ -127,6 +236,7 @@
     panel.style.setProperty('display',panel.id==='rwph-sidebar-workspace'?'grid':'flex','important');
     rwphInline649.items.add(panel);rwphInline649.active=panel;
     rwphInline1651EnsureBackToMain(panel);
+    rwphInline658CleanButtons(panel);
     return true;
   }
   function rwphInline649Mount(panel,{activate=true}={}){
@@ -137,6 +247,7 @@
       if(slot && panel.parentNode!==slot)slot.appendChild(panel);
       panel.hidden=true;panel.style.setProperty('display','none','important');
       rwphInline649.items.add(panel);
+      rwphInline658CleanButtons(panel);
     }
     return panel;
   }
@@ -290,6 +401,7 @@
   }
   function rwphInline649Sync(){
     const active=rwphInline649.active;
+    if(rwphInline658HelpState.button && !rwphInline658HelpState.button.isConnected)rwphInline658CloseHelp();
     if(!active || !document.body)return;
     const slot=rwphInline649Slot(rwphInline649Where(active));
     if(!slot)return;
@@ -332,6 +444,28 @@
           overflow-y:visible!important;max-height:none!important;height:auto!important;
           overscroll-behavior:auto!important;touch-action:pan-y!important;
         }
+        /* Advanced settings: text help bubble stays visually attached to ?.
+           Shown only in the two inline editions, not the regular releases. */
+        .rwph-inline-advanced-help-bubble{
+          position:fixed;box-sizing:border-box;z-index:2147483600;
+          width:max-content;max-width:min(340px,calc(100vw - 16px));
+          max-height:min(44vh,320px);overflow:visible;overflow-wrap:anywhere;
+          padding:12px 14px;border:1px solid var(--rwph-theme-line2,#6c7d91);
+          border-radius:12px;background:var(--rwph-theme-panel2,#1b2936);
+          color:var(--rwph-theme-text,#f5f7fa);
+          box-shadow:0 8px 26px rgba(0,0,0,.45);font:inherit;
+          line-height:1.45;text-align:left;pointer-events:auto;
+        }
+        .rwph-inline-advanced-help-bubble strong{display:block;margin-bottom:6px;font-weight:800;color:var(--rwph-theme-gold,#ffd578);}
+        .rwph-inline-advanced-help-bubble span{display:block;white-space:pre-wrap;max-height:min(32vh,245px);overflow:auto;}
+        .rwph-inline-advanced-help-bubble:before{
+          content:"";position:absolute;left:calc(var(--rwph-bubble-arrow-x,20px) - 7px);
+          width:12px;height:12px;background:inherit;border:1px solid var(--rwph-theme-line2,#6c7d91);
+          transform:rotate(45deg);pointer-events:none;
+        }
+        .rwph-inline-advanced-help-bubble[data-side="bottom"]:before{top:-7px;border-right:0;border-bottom:0;}
+        .rwph-inline-advanced-help-bubble[data-side="top"]:before{bottom:-7px;border-left:0;border-top:0;}
+
         /* Icon-only Home button: square and the same size as the Close X,
            placed exactly one 34px button + 6px gap to its left. */
         #rwph-inline-slot .rwph-inline-1651-back-to-main{
@@ -380,6 +514,11 @@
     if(rwphInline649.observer)return;
     rwphInline649.observer=new MutationObserver(records=>{
       if(!records.some(r=>r.type==='childList'&&(r.addedNodes.length||r.removedNodes.length)))return;
+      for(const record of records){
+        for(const added of record.addedNodes){
+          if(added instanceof Element && rwphInline658IsOurs(added))rwphInline658CleanButtons(added);
+        }
+      }
       if(rwphInline649.active && rwphInline649.slot && !rwphInline649.slot.isConnected){
         // Repair before the next paint when Torn replaces its React content.
         rwphInline649Sync();
@@ -5125,25 +5264,14 @@
       btn.className = "rwph-setting-help-button";
       btn.dataset.rwphHelpFor = id;
       btn.textContent = "?";
-      btn.title = `Explain ${help.title || "this setting"}`;
       btn.setAttribute("aria-label", `Explain ${help.title || "this setting"}`);
-      btn.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const currentPopup = document.getElementById("rwph-info-popup-panel-live");
-        if (currentPopup?.dataset?.rwphHelpFor === id) {
-          if (typeof currentPopup.__rwphClose === "function") currentPopup.__rwphClose();
-          else currentPopup.remove();
-          return;
-        }
-        const popup = rwphShowToast(
-          rwphAdvancedHelpText(help),
-          "info",
-          help.title || "Advanced Setting",
-          { persistent: true }
-        );
-        if (popup) popup.dataset.rwphHelpFor = id;
+      btn.addEventListener('click',event=>{
+        event.preventDefault();event.stopPropagation();
+        rwphInline658ShowHelp(btn,help,{pin:true});
       });
+      btn.addEventListener('pointerenter',()=>rwphInline658ShowHelp(btn,help));
+      btn.addEventListener('pointerleave',rwphInline658ScheduleHideHelp);
+      btn.addEventListener('focus',()=>rwphInline658ShowHelp(btn,help));
 
       const isCheckbox = String(control.type || "").toLowerCase() === "checkbox";
       // The v1.1.592 TCT picker wraps date/time inputs in a nested element.
@@ -5799,7 +5927,7 @@
       </div>
       <div class="rwph-floating-panel-body">
         ${valid ? "" : `<div class="rw-card" style="border-color:rgba(239,68,68,.55);margin-bottom:10px;"><b>Licence check:</b> ${esc(info.error || "No active saved licence found.")}</div>`}
-        <div class="rw-card rwph-licence-note">This panel only shows your RWPH licence state. Extend Licence from the main panel when you want to add time; Torn item sending/confirmation remains manual.</div>
+        
         <div class="rwph-licence-status-grid">
           <div class="rw-card"><div class="rwph-stat-label">User</div><div class="rwph-stat-value">${esc(userName)} (${esc(tornId)})</div></div>
           <div class="rw-card"><div class="rwph-stat-label">Licence type / status</div><div id="rwph-my-licence-type" class="rwph-stat-value">${valid ? `${esc(info.licenceMode === 'alliance' ? 'Alliance Licence' : 'Faction Licence')} · Active` : "Not active"}</div></div>
@@ -7400,6 +7528,11 @@
       .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}.result-card{padding:10px;min-width:0}.result-card-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.result-player{min-width:0}.result-name{color:var(--rwph-theme-text)!important;font-weight:950;font-size:14px}.result-rank-pill{padding:3px 6px;border:1px solid var(--rwph-theme-line);border-radius:999px;color:var(--rwph-theme-outline)!important;font-size:10px;white-space:nowrap}.payout{color:var(--rwph-theme-outline)!important;font-weight:950;font-size:18px}.result-payout-block{text-align:right}.result-quick-row,.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:8px}.result-highlight,.stats>div{padding:7px}.result-highlight b,.stats b{display:block;margin-top:2px;color:var(--rwph-theme-text)!important}.result-highlight span{color:var(--rwph-theme-soft)!important;font-size:10px}
       ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:var(--rwph-theme-bg2)}::-webkit-scrollbar-thumb{background:var(--rwph-theme-outline);border:2px solid var(--rwph-theme-bg);border-radius:999px}
       @media(max-width:700px),(pointer:coarse){body{padding:8px}.hero{padding:10px}.results-hero-head{align-items:flex-start}.results-hero-logo{width:48px;height:48px}.results-hero-copy h1{font-size:19px}.results-action-zone>.btn{flex:1 1 100%}.grid{grid-template-columns:1fr}.results-section-head{align-items:flex-start;flex-direction:column}.results-section-head .results-meta-card{width:100%}.summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      /* v1.1.657: Results header is logo-only; details/cards remain visible. */
+      .results-hero-head{display:flex!important;justify-content:center!important;align-items:center!important;width:100%!important;min-width:0!important;}
+      .results-hero-head>.results-hero-copy{display:none!important;}
+      .results-hero-head>.results-hero-logo{display:block!important;position:static!important;transform:none!important;width:min(520px,100%)!important;max-width:100%!important;height:132px!important;max-height:132px!important;object-fit:contain!important;object-position:center!important;margin:0 auto!important;}
+      @media(max-width:700px),(pointer:coarse){.results-hero-head>.results-hero-logo{height:90px!important;max-height:90px!important;}}
     `;
   }
 
@@ -7415,6 +7548,12 @@
       ::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-track{background:var(--rwph-theme-bg2)}::-webkit-scrollbar-thumb{background:var(--rwph-theme-outline);border:2px solid var(--rwph-theme-bg);border-radius:999px}
       @keyframes rwphLoadPulse{0%,100%{opacity:.45;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
       @media(max-width:700px),(pointer:coarse){body{padding:8px}.rwph-loading-head{align-items:flex-start;flex-direction:column}.rwph-brand{width:100%}.loading-time{width:100%}.rwph-dashboard{grid-template-columns:1fr}.rwph-loading-body{padding:8px}}
+      /* v1.1.657: Only the selected RWPH logo is shown as Loading header branding. */
+      .rwph-loading-head .rwph-brand>div:not(.rwph-logo-wrap){display:none!important;}
+      .rwph-loading-head .rwph-logo-wrap{display:grid!important;width:min(520px,100%)!important;height:132px!important;max-height:132px!important;min-width:0!important;margin:0 auto!important;}
+      .rwph-loading-head .rwph-logo-wrap>img{width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;object-fit:contain!important;object-position:center!important;transform:none!important;}
+      .rwph-loading-head .rwph-brand{width:100%!important;min-width:0!important;display:flex!important;justify-content:center!important;align-items:center!important;}
+      @media(max-width:700px),(pointer:coarse){.rwph-loading-head .rwph-logo-wrap{height:90px!important;max-height:90px!important;}}
     `;
   }
 
@@ -17037,6 +17176,112 @@
           }
         }
       `;
+      style.textContent += `
+        /* v1.1.657: Show only the selected logo in RWPH panel headers.
+           Keep close/home/minimize controls and underlying title nodes intact. */
+        html body #rw-payout-helper .rw-head .rwph-panel-main-title,
+        html body #rw-results-panel .rw-head .rwph-panel-main-title,
+        html body .rw-results-panel .rw-head .rwph-panel-main-title,
+        html body #rw-pay-all-panel .rw-pay-all-head .rw-pay-all-title,
+        html body .rw-pay-all-panel .rw-pay-all-head .rw-pay-all-title,
+        html body #rwph-xanax-send-status #rwph-payment-helper-title .rwph-payment-helper-title-text,
+        html body #rwph-licence-info-panel .rwph-panel-head .rwph-panel-title > span,
+        html body #rwph-licence-info-panel .rwph-panel-head .rwph-panel-title > b,
+        html body #rwph-member-management-panel .rwph-floating-panel-head .rwph-mm-heading,
+        html body .rwph-member-management-panel .rwph-floating-panel-head .rwph-mm-heading,
+        html body #rwph-saved-reports-panel .rwph-saved-reports-title > b,
+        html body #rwph-saved-reports-panel .rwph-saved-reports-title > span,
+        html body #rwph-sidebar-header #rwph-sidebar-heading,
+        html body #rw-wrong-payment-panel .rwph-floating-panel-head > span,
+        html body .rwph-floating-panel .rwph-panel-head .rwph-panel-title > :not(img),
+        html body .rwph-floating-panel .rwph-floating-panel-head .rwph-panel-title > :not(img),
+        html body .rwph-calculation-settings-panel .rwph-panel-head .rwph-panel-title > :not(img),
+        html body #rwph-results-loading-panel .rwph-panel-head .rwph-panel-title > :not(img),
+        html body #rwph-results-panel .rwph-panel-head .rwph-panel-title > :not(img),
+        html body #rwph-logo-picker-panel .rwph-panel-head > div:first-child > span,
+        html body #rwph-layout-theme-panel .rwph-panel-head > div:first-child > span,
+        html body #rwph-default-setup-panel .rwph-panel-head .rwph-panel-title > :not(img),
+        html body #rwph-default-setup-controller .rwph-panel-head .rwph-panel-title > :not(img){
+          display:none!important;visibility:hidden!important;
+        }
+
+        /* Proportional logo sizing; every artwork fits without clipping or distortion.
+           No per-logo offset or overscale is applied to launchers / headers. */
+        html body #rw-payout-launcher.rwph-sidebar-launcher > img.rwph-sidebar-launcher-logo{
+          display:block!important;position:static!important;
+          width:100%!important;height:100%!important;
+          max-width:100%!important;max-height:100%!important;
+          object-fit:contain!important;object-position:center center!important;
+          transform:none!important;margin:0!important;padding:0!important;
+          flex:1 1 auto!important;min-width:0!important;min-height:0!important;
+        }
+        html body #rw-payout-launcher.rwph-sidebar-launcher:not(.rwph-mobile-faction-war-header-locked) > img.rwph-sidebar-launcher-logo,
+        html body #rw-payout-launcher.rwph-sidebar-launcher.rwph-mobile-faction-war-header-locked > img.rwph-sidebar-launcher-logo{
+          transform:none!important;transform-origin:center center!important;
+          object-fit:contain!important;object-position:center center!important;
+          width:100%!important;height:100%!important;max-width:100%!important;max-height:100%!important;
+        }
+        html body #rw-payout-launcher.rwph-sidebar-launcher{
+          align-items:center!important;justify-content:center!important;
+        }
+        html body :is(#rw-payout-helper,#rw-results-panel,.rw-results-panel) .rw-head img.rwph-dynamic-logo-icon,
+        html body #rw-pay-all-panel .rw-pay-all-head img.rwph-dynamic-logo-icon,
+        html body .rw-pay-all-panel .rw-pay-all-head img.rwph-dynamic-logo-icon,
+        html body #rwph-xanax-send-status #rwph-payment-helper-title img.rwph-dynamic-logo-icon,
+        html body #rwph-sidebar-header img.rwph-dynamic-logo-icon,
+        html body .rwph-floating-panel .rwph-panel-head img.rwph-dynamic-logo-icon,
+        html body .rwph-floating-panel .rwph-floating-panel-head img.rwph-dynamic-logo-icon,
+        html body .rwph-calculation-settings-panel .rwph-panel-head img.rwph-dynamic-logo-icon,
+        html body .rwph-calculation-settings-panel .rwph-floating-panel-head img.rwph-dynamic-logo-icon,
+        html body #rwph-results-loading-panel .rwph-panel-head img.rwph-dynamic-logo-icon,
+        html body #rwph-results-panel .rwph-panel-head img.rwph-dynamic-logo-icon{
+          display:block!important;position:relative!important;inset:auto!important;
+          transform:none!important;float:none!important;
+          width:min(420px,100%)!important;max-width:100%!important;
+          height:105px!important;max-height:105px!important;
+          object-fit:contain!important;object-position:center center!important;
+          margin:0 auto!important;padding:0!important;
+          min-width:0!important;min-height:0!important;
+          flex:0 1 auto!important;filter:none!important;
+        }
+        /* Sidebar keeps its compact header, with room for three action icons. */
+        html body #rwph-sidebar-header img#rwph-sidebar-header-logo{
+          width:min(285px,calc(100% - 130px))!important;
+          max-width:calc(100% - 130px)!important;
+          height:44px!important;max-height:44px!important;
+          flex:0 1 auto!important;min-width:0!important;
+        }
+        html body #rwph-sidebar-header{justify-content:space-between!important;}
+        html body #rwph-sidebar-header-actions{margin-left:auto!important;flex:0 0 auto!important;}
+        @media (max-width:760px),(pointer:coarse){
+          html body :is(#rw-payout-helper,#rw-results-panel,.rw-results-panel) .rw-head,
+          html body #rw-pay-all-panel .rw-pay-all-head,
+          html body .rw-pay-all-panel .rw-pay-all-head,
+          html body #rwph-xanax-send-status #rwph-payment-helper-title,
+          html body .rwph-floating-panel .rwph-panel-head,
+          html body .rwph-floating-panel .rwph-floating-panel-head,
+          html body .rwph-calculation-settings-panel .rwph-panel-head{
+            height:auto!important;min-height:94px!important;max-height:none!important;
+            padding:4px 44px!important;overflow:visible!important;
+          }
+          html body :is(#rw-payout-helper,#rw-results-panel,.rw-results-panel) .rw-head img.rwph-dynamic-logo-icon,
+          html body #rw-pay-all-panel .rw-pay-all-head img.rwph-dynamic-logo-icon,
+          html body .rw-pay-all-panel .rw-pay-all-head img.rwph-dynamic-logo-icon,
+          html body #rwph-xanax-send-status #rwph-payment-helper-title img.rwph-dynamic-logo-icon,
+          html body .rwph-floating-panel .rwph-panel-head img.rwph-dynamic-logo-icon,
+          html body .rwph-floating-panel .rwph-floating-panel-head img.rwph-dynamic-logo-icon,
+          html body .rwph-calculation-settings-panel .rwph-panel-head img.rwph-dynamic-logo-icon{
+            position:relative!important;top:auto!important;left:auto!important;right:auto!important;
+            width:min(320px,100%)!important;max-width:100%!important;
+            height:86px!important;max-height:86px!important;transform:none!important;
+            margin:0 auto!important;
+          }
+          html body #rwph-sidebar-header img#rwph-sidebar-header-logo{
+            width:min(200px,calc(100% - 125px))!important;
+            height:34px!important;max-height:34px!important;
+          }
+        }
+`;
       (document.head || document.documentElement).appendChild(style);
     } catch (e) {
       console.warn("RWPH panel title-under-logo guard failed:", e);
