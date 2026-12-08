@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper — Inline UI
 // @namespace    RankedWarPayoutHelper.InlineUI
 // @author       Evil_Panda_420
-// @version      1.1.670
+// @version      1.1.671
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -14,10 +14,54 @@
 // @grant        GM_download
 // @connect      api.torn.com
 // @connect      rwph-backend.rankedwarpayouthelper.workers.dev
+// @run-at       document-end
 // ==/UserScript==
 
 (function () {
   "use strict";
+  const state={version:'1.1.671',stage:'injected',attempts:0,error:'',ready:false};
+  window.__rwphStartupV1671=state;
+  const faction=()=>/\/(?:factions|faction)\.php\/?$/i.test(location.pathname);
+  const pda=()=>!!(window.flutter_inappwebview || window.__PDA_platformReadyPromise || typeof window.PDA_httpGet==='function' || typeof window.PDA_storage==='object' || /android|iphone|ipad|mobile|torn\s*pda/i.test(navigator.userAgent) || window.innerWidth<=820);
+  function report(){
+    const b=document.getElementById('rw-payout-launcher');
+    const r=b?.getBoundingClientRect();
+    const roots=[...document.querySelectorAll('.links-top-wrap,[class*="linksTopWrap"],.content-title,[class*="factionHeader"]')];
+    // Do not include page HTML, account data, storage values, query strings or API keys.
+    return ['RWPH '+state.version,'Startup: '+state.stage,'PDA/phone: '+pda(),'GM storage: '+(typeof GM_getValue==='function'),'GM HTTP: '+(typeof GM_xmlhttpRequest==='function'),'Native header candidates: '+roots.length,'Mount route: '+(b?.dataset.rwphMountRoute||'none'),'Launcher: '+(r?Math.round(r.width)+'x'+Math.round(r.height):'missing'),'Failure: '+(state.error||'none')].join('\n');
+  }
+  function diagnostic(){
+    if(!document.body)return;
+    const b=document.getElementById('rw-payout-launcher'), r=b?.getBoundingClientRect(), css=b?getComputedStyle(b):null;
+    const visible=!!(r&&r.width>0&&r.height>0&&css.visibility!=='hidden'&&css.display!=='none'&&css.opacity!=='0');
+    const old=document.getElementById('rwph-startup-diagnostic-v1671');
+    if(!pda()||!faction()||(state.ready&&visible)){old?.remove();return;}
+    if(old)return;
+    const help=document.createElement('button');help.id='rwph-startup-diagnostic-v1671';help.type='button';help.textContent='RWPH launcher diagnostic · tap';
+    help.style.cssText='position:fixed!important;bottom:12px!important;left:8px!important;z-index:2147483647!important;background:#263c50!important;color:white!important;border:1px solid white!important;border-radius:6px!important;padding:9px!important;font:bold 12px Arial!important';
+    help.addEventListener('click',()=>alert(report()));document.body.appendChild(help);
+  }
+  let running=false, retry=0;
+  function start(){
+    if(running)return;
+    state.attempts++;
+    if(!document.body||!document.head||document.readyState==='loading'){state.stage='waiting for document';return;}
+    if(typeof GM_getValue!=='function'||typeof GM_setValue!=='function'||typeof GM_xmlhttpRequest!=='function'){
+      state.stage='waiting for userscript APIs';return;
+    }
+    running=true;state.stage='starting main script';
+    try{main();state.ready=true;state.stage='main script started';}
+    catch(e){state.stage='startup failed';state.error=String(e?.name||'Error')+': '+String(e?.message||'unknown').slice(0,160).replace(/[A-Za-z0-9]{24,}/g,'[redacted]');console.error('RWPH startup failed',e);diagnostic();}
+  }
+  function check(){start();if(!running&&retry++<40)setTimeout(check,500);}
+  document.addEventListener('DOMContentLoaded',start,{once:true});
+  window.addEventListener('pageshow',start);
+  for(const target of [document,window])target.addEventListener('flutterInAppWebViewPlatformReady',start);
+  try{window.__PDA_platformReadyPromise?.then?.(start,()=>{});}catch(_){}
+  setTimeout(check,0);setTimeout(diagnostic,7000);setTimeout(diagnostic,22000);
+  // Main remains in its original closure. All existing features share the same state.
+  function main() {
+
   // v1.1.649 — Torn native-flow renderer; original licensing and calculations stay untouched.
   const RWPH_INLINE_649 = true;
   const RWPH_INLINE_SIDEBAR_649 = false;
@@ -1142,7 +1186,7 @@
         flex:0 0 75px!important;padding:0!important;margin:0!important;
         border:0!important;background:transparent!important;box-shadow:none!important;
       }
-      /* v1.1.670 verified native faction action row, no absolute fallback. */
+      /* v1.1.671 verified native faction action row, no absolute fallback. */
       .rwph-pda-action-row-v1670{display:flex!important;flex-direction:row!important;align-items:center!important;flex-wrap:wrap!important;gap:3px;overflow:visible!important;max-width:100%!important;}
       .rwph-pda-action-row-v1670:is(ul,ol,menu,.links-top-wrap,[class*="links-top" i],[class*="linksTop"]){width:max-content!important;max-width:100%!important;flex-shrink:1!important;}
       .rwph-pda-action-row-v1670>.rwph-pda-launcher-slot-v1670{display:flex!important;align-items:center!important;justify-content:center!important;list-style:none!important;float:none!important;width:75px!important;min-width:75px!important;height:30px!important;flex:0 0 75px!important;padding:0!important;margin:0!important;background:transparent!important;border:0!important;}
@@ -2228,6 +2272,7 @@
 
   function rwphIsMobileOrPdaView() {
     try {
+      if(window.flutter_inappwebview || window.__PDA_platformReadyPromise || typeof window.PDA_httpGet==='function' || typeof window.PDA_storage==='object')return true;
       const ua = String(navigator.userAgent || "").toLowerCase();
       if (/(torn\s*pda|tornpda|android|iphone|ipad|ipod|mobile|phone|wv\))/i.test(ua)) return true;
       const width = Math.max(
@@ -2685,7 +2730,7 @@
     }
   }
 
-  // v1.1.670: Mount inside the actual faction action row, not an absolute
+  // v1.1.671: Mount inside the actual faction action row, not an absolute
   // page coordinate, a global menu link, or a cached pre-render anchor.
   function rwphPdaHeaderActionV1670(el) {
     const bits = [el, ...el.querySelectorAll('[title],[aria-label],[data-title],[data-action],[data-tooltip],[data-original-title],svg,use')].slice(0,12);
@@ -2699,7 +2744,31 @@
   function rwphFindPdaFactionActionRowV1670() {
     const headerSelector = '.content-title,.links-top-wrap,[class*="links-top" i],[class*="linksTop"],[class*="factionHeader" i],[class*="faction-header" i],[class*="factionTitle" i],[class*="faction-title" i],header,[role="toolbar"]';
     const excluded = '#rw-payout-helper,#rw-pay-all-panel,#rw-payout-launcher,#rwph-sidebar-workspace,.rwph-floating-panel,#sidebarroot,#sidebar,#sidebarWrapper,[role="dialog"],[role="menu"]';
-    const root = document.querySelector('#mainContainer') || document.body;
+    // v1.1.671: use the native top-link group itself. PDA can render all
+    // three actions as unlabeled icons, or outside #mainContainer.
+    const nativeGroup='.links-top-wrap,[class*="linksTopWrap"],[class*="links-top-wrap"]';
+    const nativeHeader='.content-title,[class*="contentTitle"],[class*="factionHeader" i],[class*="faction-header" i],[class*="pageHeader" i]';
+    const direct=[];
+    for(const group of document.querySelectorAll(nativeGroup)){
+      if(group.closest(excluded)||!rwphIsElementVisible(group))continue;
+      const heading=group.closest(nativeHeader);
+      const siblings=group.parentElement;
+      const strong=!!group.querySelector('a[href*="factionWarfare" i],a[href*="war.php" i],[data-action*="warfare" i],[class*="warfare" i]');
+      const named=!!heading || !!siblings?.querySelector(':scope > h1,:scope > h2,:scope > h3,:scope > h4,:scope > .page-head-delimiter');
+      if(!named&&!strong)continue;
+      let row=group;
+      const nested=[...group.children].filter(e=>/^(UL|OL|MENU)$/.test(e.tagName)&&rwphIsElementVisible(e));
+      if(nested.length===1)row=nested[0];
+      const children=[...row.children].filter(e=>!e.matches('#rw-payout-launcher,.rwph-pda-launcher-slot-v1670')&&rwphIsElementVisible(e));
+      const target=children.find(e=>rwphPdaHeaderActionV1670(e)==='warfare'||e.querySelector('a[href*="factionWarfare" i]'))||children[0];
+      if(!target)continue;
+      const controls=children.filter(e=>e.matches('a,button,li,[role="button"]')||e.querySelector('a,button,[role="button"],svg,i,img'));
+      if(!strong&&controls.length<2)continue;
+      direct.push({row,target:{branch:target},route:'native links group',score:(strong?100:0)+(heading?30:0)+Math.min(controls.length,3)*10,top:group.getBoundingClientRect().top});
+    }
+    direct.sort((a,b)=>b.score-a.score||a.top-b.top);
+    if(direct.length)return direct[0];
+    const root = document.body;
     if (!root) return null;
     const rows = new Map();
     for (const el of root.querySelectorAll('a,button,[role="button"],[onclick],[tabindex], [title], [aria-label], [data-title], [data-action], [data-tooltip], [data-original-title]')) {
@@ -2753,6 +2822,7 @@
     const found=rwphFindPdaFactionActionRowV1670();
     if(!found){rwphPdaClearHeaderMountV1670(btn);btn.remove();return false;}
     const {row,target}=found;
+    if(btn.dataset.rwphMountRoute!==(found.route||"action match"))btn.dataset.rwphMountRoute=found.route||"action match";
     let holder=btn.closest('.rwph-pda-launcher-slot-v1670');
     const currentRow=holder?.parentElement || btn.parentElement;
     const list=/^(UL|OL|MENU)$/.test(row.tagName);
@@ -2772,7 +2842,7 @@
 
   function rwphMountLauncherInSidebarV1608(btn) {
     if (!btn || !rwphShouldShowLauncherOnThisPage()) return false;
-    if (rwphIsMobileOrPdaView()) return rwphMountPdaFactionActionRowV1670(btn);
+    if (rwphIsMobileOrPdaView()) { rwphEnsureDynamicLogoCss(); return rwphMountPdaFactionActionRowV1670(btn); }
     rwphPdaClearHeaderMountV1670(btn);
     const sidebar = rwphFindTornSidebarV1608();
     const bsp = sidebar ? rwphFindBspSidebarAnchorV1608(sidebar) : null;
@@ -2882,6 +2952,11 @@
       btn.type = "button";
       btn.className = "rwph-sidebar-launcher";
       btn.innerHTML = rwphSidebarLauncherHtmlV1608();
+      const image=btn.querySelector('img');
+      if(image)image.addEventListener('error',()=>{
+        if(!rwphIsMobileOrPdaView())return;
+        image.remove();const fallback=document.createElement('span');fallback.textContent='RWPH';fallback.style.cssText='color:#e5be6b!important;font:bold 15px Arial!important;display:inline-block!important';btn.appendChild(fallback);
+      },{once:true});
       btn.setAttribute("aria-label", "Open Ranked War Payout Helper");
       btn.addEventListener("click", togglePanel);
     }
@@ -16303,4 +16378,6 @@
 
   rwphInstallNewsletterHandoffV1660();
 
+
+  }
 })();
