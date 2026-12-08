@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper — Inline UI
 // @namespace    RankedWarPayoutHelper.InlineUI
 // @author       Evil_Panda_420
-// @version      1.1.666
+// @version      1.1.667
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -10870,8 +10870,16 @@
   function rwphBalanceSubmitControlsV1665(form) {
     return form?Array.from(form.querySelectorAll('button,input[type="button"],input[type="submit"],a,[role="button"]')).filter(rwphSendHelperVisible):[];
   }
+  // v1.1.667: TornW3B Companion's Vault Buttons module marks its Give Money
+  // capture listener with data-w3b-fg. React can reuse that button for Add Money.
+  // Never bypass the listener or remove its marker; require a clean native control.
+  function rwphBalanceCompanionConflictV1667(form=rwphBalanceFormV1664()) {
+    return !!form && rwphBalanceSubmitControlsV1665(form).some(el=>
+      el.hasAttribute('data-w3b-fg') && ['add money','give money'].includes(rwphBalanceSubmitLabelV1665(el)));
+  }
+  const rwphBalanceConflictMessageV1667 = "TornW3B Companion's Vault Buttons / Faction give handler is still attached to Torn's payment button. Turn off Show buttons in its Vault Buttons settings and reload Torn before paying. RWPH will not bypass that handler.";
   function rwphBalanceAddTargetV1664(form=rwphBalanceFormV1664()) {
-    if(!rwphBalanceModeSelectedV1664()||form!==rwphBalanceFormV1664())return null;
+    if(!rwphBalanceModeSelectedV1664()||form!==rwphBalanceFormV1664()||rwphBalanceCompanionConflictV1667(form))return null;
     const hits=rwphBalanceSubmitControlsV1665(form).filter(el=>rwphBalanceSubmitLabelV1665(el)==='add money'&&!el.disabled&&el.getAttribute('aria-disabled')!=='true');
     return hits.length===1?hits[0]:null;
   }
@@ -10918,40 +10926,58 @@
     const explicit=value.match(/\[(\d+)\]$/)?.[1];
     return explicit?explicit===id&&value===`${name} [${id}]`:value===id||value===name;
   }
+  const rwphBalanceDialogV1667='[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i]';
+  function rwphBalancePromptTextV1667(scope) {
+    return String(scope?.innerText||'').replace(/\s+/g,' ').trim().toLowerCase();
+  }
   function rwphBalanceConfirmSnapshotV1664(root) {
-    const selector='button,input[type="button"],input[type="submit"],a,[role="button"]';
-    return new Map(Array.from(document.querySelectorAll(selector)).filter(el=>rwphSendHelperVisible(el)).map(el=>[el,rwphBalanceLabelV1664(el).join('|')]));
+    const before=new Map();
+    for(const el of document.querySelectorAll('button,input[type="button"],input[type="submit"],a,[role="button"]')) {
+      if(!rwphSendHelperVisible(el))continue;
+      for(let p=el,n=0;p&&n<7&&p!==document.body;p=p.parentElement,n++) {
+        if(!before.has(p))before.set(p,rwphBalancePromptTextV1667(p)+'|'+rwphBalanceLabelV1664(p).join('|'));
+      }
+    }
+    return before;
   }
   function rwphBalanceConfirmTargetV1664(row,pending) {
-    const root=rwphBalanceRootV1664();
-    if(!root||!pending||pending.root!==root||!rwphBalanceNativeModeV1665(root))return null;
-    const labels=['confirm add money','confirm','yes','yes, add money','yes, add','add money'];
+    const root=rwphBalanceRootV1664(),host=document.getElementById('faction-give-to-user-root');
+    if(!host||!pending||pending.host!==host||rwphBalanceCompanionConflictV1667(rwphBalanceFormV1664(root)))return null;
+    // A confirmation-only redraw may remove the radio controls. If present,
+    // they must still agree; otherwise require a fresh explicit confirmation.
+    const add=rwphBalanceRadioV1665(root,'add'),give=rwphBalanceRadioV1665(root,'give');
+    if((add||give)&&!rwphBalanceNativeModeV1665(root))return null;
+    const labels=['confirm add money','confirm','yes','yes, add money','yes, add','add money','add','change','confirm change','yes, confirm','yes, increase'];
+    const dialogs=Array.from(document.querySelectorAll(rwphBalanceDialogV1667)).filter(el=>rwphSendHelperVisible(el)&&!el.closest('#rw-pay-all-panel,#rw-payout-helper,.rwph-secondary-panel-v1529'));
     const local=rwphBalanceControlsV1664(root,labels);
-    const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i]')).filter(el=>rwphSendHelperVisible(el)&&!el.closest('#rw-pay-all-panel,#rw-payout-helper'));
     const external=dialogs.flatMap(el=>rwphBalanceControlsV1664(el,labels));
     const matches=Array.from(new Set([...local,...external])).filter(el=>{
-      if(pending.before.get(el)===rwphBalanceLabelV1664(el).join('|'))return false;
-      const scope=el.closest('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i],form')||el.parentElement;
-      if(!scope)return false;
-      const text=String(scope.innerText||'').replace(/\s+/g,' ').trim().toLowerCase();
-      // "Give $... to ..." did not match the old regex. A visible radio or
-      // generic Yes is not evidence of a balance credit. Require explicit
-      // add/credit-to-balance wording in the native confirmation itself.
-      if(/\b(?:give|giving|send|sending|transfer|transferring|withdraw|withdrawing|remove|removing)\b|\bpoints\b/.test(text))return false;
-      const balanceIntent=/\b(?:add(?:ing)?|credit(?:ing)?)\b[^.!?]{0,220}\bbalance\b/.test(text);
-      if(!balanceIntent)return false;
-      const shownAmounts=Array.from(text.matchAll(/\$\s*([\d,]+)(?:\.(\d{1,2}))?/g)).map(m=>Number(m[1].replace(/,/g,''))+(m[2]?Number('0.'+m[2]):0));
-      const amountMatch=shownAmounts.length>0&&shownAmounts.every(n=>n===rwphPayAllRowAmount(row));
-      const name=String(row.name||'').toLowerCase();
-      const id=String(row.id||'');
-      const shownIds=Array.from(text.matchAll(/\[(\d+)\]/g)).map(m=>m[1]);
-      if(shownIds.some(v=>v!==id))return false;
-      const memberMatch=!!name&&(text.includes(`[${id}]`)||text.split(/[^a-z0-9_-]+/).includes(name)||Array.from(scope.querySelectorAll('a[href]')).some(a=>{try{return new URL(a.href,location.href).searchParams.get('XID')===id;}catch(_){return false;}}));
-      const liveForm=rwphBalanceFormV1664(root);
-      const sameForm=liveForm&&liveForm===pending.form&&liveForm.contains(el)&&rwphBalanceValuesV1664(liveForm,row);
-      const dialog=scope.matches('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i]');
-      return amountMatch&&memberMatch&&(sameForm||dialog);
-
+      if(el.closest('[data-w3b-fg]')||!labels.includes(rwphBalanceSubmitLabelV1665(el)))return false;
+      const id=String(row?.id||''),name=String(row?.name||'').trim().toLowerCase();
+      if(!/^\d+$/.test(id)||!name)return false;
+      // Match the smallest complete prompt, including sibling text/buttons,
+      // not a surrounding form that also contains the Give Money option.
+      for(let scope=el.parentElement,n=0;scope&&n<7&&scope!==host&&scope!==document.body;scope=scope.parentElement,n++) {
+        if(scope.closest('#rw-pay-all-panel,#rw-payout-helper,.rwph-secondary-panel-v1529'))break;
+        if(scope.querySelector('input[type="radio"],input[name="searchAccount"],input.input-money'))break;
+        const inMoney=!!root&&root.contains(scope),dialog=scope.matches(rwphBalanceDialogV1667);
+        if(!inMoney&&!dialog)continue;
+        const text=rwphBalancePromptTextV1667(scope);
+        if(!text||text.length>1500||pending.before.get(scope)===text+'|'+rwphBalanceLabelV1664(scope).join('|'))continue;
+        if(!dialog&&!rwphBalanceControlsV1664(scope,['no','cancel','back','no, cancel']).length)continue;
+        if(/\b(?:give|giving|send|sending|transfer|transferring|withdraw|withdrawing|remove|removing|decrease|decreasing|reduce|reducing|deduct|deducting|subtract|subtracting)\b|\bpoints\b/.test(text))return false;
+        if(!/\b(?:add(?:ing)?|credit(?:ing)?|increase|increasing|raise|raising)\b[^.!?]{0,250}\bbalance\b/.test(text))continue;
+        const amounts=Array.from(text.matchAll(/\$\s*([\d,]+)(?:\.(\d{1,2}))?/g)).map(m=>Number(m[1].replace(/,/g,''))+(m[2]?Number('0.'+m[2]):0));
+        if(!amounts.length||!amounts.every(v=>v===rwphPayAllRowAmount(row)))continue;
+        const ids=Array.from(text.matchAll(/\[(\d+)\]/g)).map(m=>m[1]);
+        const linkIds=Array.from(scope.querySelectorAll('a[href]')).map(a=>{try{return new URL(a.href,location.href).searchParams.get('XID');}catch(_){return null;}}).filter(Boolean);
+        if([...ids,...linkIds].some(v=>v!==id))return false;
+        const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        const nameMatch=new RegExp('(?:^|[^a-z0-9_-])'+escaped+'(?:$|[^a-z0-9_-])','i').test(text);
+        if(!ids.includes(id)&&!linkIds.includes(id)&&!nameMatch)continue;
+        return true;
+      }
+      return false;
     });
     return matches.length===1?matches[0]:null;
   }
@@ -10978,7 +11004,7 @@
     return `
       <div class="rw-pay-all-wizard-page" data-pay-all-page="warning">
         <div class="rw-pay-all-balance-warning rw-pay-all-start-warning">
-          <div class="rw-pay-all-warning-copy rwph-next-action" data-pay-warning-copy="1"><b>Before every payment:</b> make sure Torn faction controls are set to <b>Add To Balance</b>, not Give money. Accept Warning selects Add To Balance when the native control is available. Review each payout and use separate Add Money and Confirm Add Money clicks.</div>
+          <div class="rw-pay-all-warning-copy rwph-next-action" data-pay-warning-copy="1"><b>Before every payment:</b> make sure Torn faction controls are set to <b>Add To Balance</b>, not Give money. Prefill Amount selects Add To Balance for each member. If TornW3B Vault Buttons interferes, turn off its Show buttons setting and reload Torn before paying. Review each payout and use separate Add Money and Confirm Add Money clicks.</div>
           <button type="button" class="rw-pay-all-accept-warning rwph-next-action" data-pay-warning-accept="1" aria-pressed="false">Accept Warning</button>
           <div class="rw-pay-all-warning-state" data-pay-warning-state="1">${count ? `${count} payment${count === 1 ? "" : "s"} ready. Accept the warning to unlock Start Payments.` : "No payable members were found."}</div>
           <button type="button" class="rw-pay-all-start-payments" data-pay-all-start="1" disabled aria-disabled="true">Start Payments</button>
@@ -11091,7 +11117,7 @@
     const state = panel.querySelector("[data-pay-warning-state]");
     if (state) {
       state.textContent = isAccepted
-        ? "Unlocked. Check Add To Balance and verify each payout before confirmation."
+        ? "Unlocked. Prefill Amount will select Add To Balance for each member. Verify every payout before confirmation."
         : "Please read and accept the warning to unlock Start Payments. Other controls remain available.";
     }
   }
@@ -11386,14 +11412,15 @@
     const id = String(row?.id || "unknown");
     const name = row?.name || `Unknown ${id}`;
     const value = `${name} [${id}]`;
-    const field = rwphBalanceModeSelectedV1664()?rwphBalanceFormV1664()?.querySelector('input[name="searchAccount"]'):null;
+    const field = rwphBalanceFormV1664()?.querySelector('input[name="searchAccount"]');
     rwphPayAllLastMemberField = field || null;
     rwphPayAllActiveScope = rwphPayAllFieldScope(field) || null;
     let filled = rwphSetPayAllFieldValue(field, value);
     // Some Torn faction-control forms rebuild the amount input after a member is selected.
     // Keep the active form context tied to the latest selected member before the Amount button runs.
     await new Promise((resolve) => setTimeout(resolve, 120));
-    if(!rwphBalanceModeSelectedV1664())filled=false;
+    const liveMember=rwphBalanceFormV1664()?.querySelector('input[name="searchAccount"]');
+    if(!liveMember||!rwphBalanceMemberMatchesV1667(liveMember,row))filled=false;
     if (field && rwphSendHelperVisible(field)) {
       rwphPayAllLastMemberField = field;
       rwphPayAllActiveScope = rwphPayAllFieldScope(field) || rwphPayAllActiveScope;
@@ -11402,25 +11429,40 @@
     return { filled, value };
   }
 
+  function rwphBalanceMemberMatchesV1667(field,row) {
+    if(!field||!rwphSendHelperVisible(field))return false;
+    const name=String(row?.name||'').trim().toLowerCase(),id=String(row?.id||'');
+    const v=String(field.value||'').trim().toLowerCase();
+    return !!name&&/^\d+$/.test(id)&&(v===`${name} [${id}]`||v===name||v===id);
+  }
   async function rwphPrefillPayAllAmount(row) {
-    const value = String(rwphPayAllRowAmount(row));
-    const scope = rwphPayAllActiveScope && rwphSendHelperVisible(rwphPayAllActiveScope) ? rwphPayAllActiveScope : null;
-    let field = rwphBalanceModeSelectedV1664()?rwphBalanceFormV1664()?.querySelector('input.input-money:not([type="hidden"])'):null;
-    let filled = rwphSetPayAllFieldValue(field, value);
-    // Torn can render/re-render the amount field shortly after the member field/search selection changes.
-    // Prefer the current member's active form/scope so the next payout does not land in an old amount box.
-    for (let attempt = 0; !filled && attempt < 6; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-      const retryScope = rwphPayAllActiveScope && rwphSendHelperVisible(rwphPayAllActiveScope) ? rwphPayAllActiveScope : null;
-      field = rwphBalanceModeSelectedV1664()?rwphBalanceFormV1664()?.querySelector('input.input-money:not([type="hidden"])'):null;
-      filled = rwphSetPayAllFieldValue(field, value);
+    const value=String(rwphPayAllRowAmount(row));
+    // Select mode only at this explicit member action, not at warning acceptance.
+    // Reacquire the current form after Torn's native mode change/render.
+    let filled=false,reason='mode';
+    if(await rwphSelectBalanceModeV1664()) {
+      const form=rwphBalanceFormV1664();
+      const field=form?.querySelector('input.input-money:not([type="hidden"])');
+      const member=form?.querySelector('input[name="searchAccount"]');
+      if(!rwphBalanceMemberMatchesV1667(member,row))reason='member';
+      else if(field&&rwphSendHelperVisible(field)&&!field.disabled&&!field.readOnly&&Number(value)>0&&rwphBalanceModeSelectedV1664()) {
+        reason='amount';
+        // A single standard input event, no extra focus/click/keyup/blur events.
+        // Avoid triggering other companion helpers and phone keyboards.
+        try {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
+          field.dispatchEvent(new Event('input',{bubbles:true}));
+          for(let i=0;i<3;i++) {
+            await new Promise(r=>setTimeout(r,100));
+            const live=rwphBalanceFormV1664();
+            if(!rwphBalanceModeSelectedV1664()||!rwphBalanceValuesV1664(live,row)){filled=false;break;}
+            filled=true;
+          }
+        }catch(_){filled=false;}
+      }
     }
-    if(filled){await new Promise(resolve=>setTimeout(resolve,120));if(!rwphBalanceModeSelectedV1664())filled=false;}
-    if (filled && field) {
-      try { field.dataset.rwphLastPayAllAmountAt = String(Date.now()); } catch (_) {}
-    }
-    await copyText(value).catch(() => false);
-    return { filled, value };
+    await copyText(value).catch(()=>false);
+    return {filled,value,reason,conflict:rwphBalanceCompanionConflictV1667()};
   }
 
   function rwphDismissPayAllCopyPopupsSilently() {
@@ -11547,22 +11589,14 @@
       const acceptWarningBtn = e.target.closest?.("[data-pay-warning-accept]");
       if (acceptWarningBtn) {
         if (!e.isTrusted || acceptWarningBtn.disabled || wizardState.balanceBusy) return;
-        wizardState.balanceBusy = true;
-        acceptWarningBtn.disabled = true;
-        try {
-          const selected = await rwphSelectBalanceModeV1664();
-          if (!panel.isConnected || wizardState.page !== "warning") return;
-          rwphSetPayAllWarningAccepted(panel, selected);
-          if (!selected) rwphShowToast("Select Add To Balance in Torn's money form, then press Accept Warning again.", "warn", "RWPH Payments");
-          requestWizardFit();
-        } finally { wizardState.balanceBusy=false; if(acceptWarningBtn.isConnected&&!rwphIsPayAllWarningAccepted(panel))acceptWarningBtn.disabled=false; }
+        rwphSetPayAllWarningAccepted(panel,true);
+        requestWizardFit();
         return;
       }
 
       const startBtn = e.target.closest?.("[data-pay-all-start]");
       if (startBtn) {
         if (!safeRows.length || !rwphIsPayAllWarningAccepted(panel)) return;
-        if(!rwphBalanceModeSelectedV1664()){rwphSetPayAllWarningAccepted(panel,false);rwphShowToast("Torn is not in Add To Balance mode. Select it and accept the warning again.","warn","RWPH Payments");return;}
         wizardState.page = "member";
         wizardState.index = 0;
         renderWizard();
@@ -11645,10 +11679,12 @@
         if(!row||!state||["submitted","manual"].includes(state.paymentStage))return;
         const fail=message=>rwphShowToast(message,"warn","RWPH Payments");
         if(wizardState.copied.some((v,i)=>i!==index&&v.paymentStage==="confirm"))return fail("Finish or cancel the previous member's native confirmation before continuing.");
+        if(rwphBalanceCompanionConflictV1667())return fail(rwphBalanceConflictMessageV1667);
         if(state.paymentStage==="add") {
+          if(!state.amount)return fail("Use Prefill Amount on this member to select Add To Balance first.");
           const root=rwphBalanceRootV1664(),form=rwphBalanceFormV1664(root),target=rwphBalanceAddTargetV1664(form);
           if(!target||!rwphBalanceValuesV1664(form,row))return fail("Check Add To Balance and the exact member and amount in Torn before pressing Add Money.");
-          const pending={root,form,before:rwphBalanceConfirmSnapshotV1664(root)};
+          const pending={root,form,host:document.getElementById('faction-give-to-user-root'),before:rwphBalanceConfirmSnapshotV1664(root)};
           wizardState.balanceBusy=true;balanceBtn.disabled=true;
           try {
             // One native action only. Do not retry automatically, even on a delayed response.
@@ -11660,7 +11696,7 @@
           return;
         }
         const target=rwphBalanceConfirmTargetV1664(row,state.pending);
-        if(!target)return fail("RWPH blocked confirmation: Torn must explicitly say Add to Balance and show the exact member and amount. Cancel any Give Money or ambiguous prompt. Never confirm a wrong-mode payment.");
+        if(!target)return fail("No unique, verified balance-increase confirmation found yet. Wait for Torn's prompt and retry Confirm Add Money. If still blocked, verify and confirm directly in Torn; cancel any Give Money or unclear prompt.");
         wizardState.balanceBusy=true;
         // Lock before clicking so a second user click cannot submit the same row twice.
         state.paymentStage="submitted";state.pending=null;
@@ -11673,27 +11709,30 @@
 
       const nameBtn = e.target.closest?.("[data-pay-copy-name]");
       if (nameBtn) {
-        if(wizardState.balanceBusy || wizardState.copied[wizardState.index]?.paymentStage==='confirm' || ['submitted','manual'].includes(wizardState.copied[wizardState.index]?.paymentStage))return;
+        const index=Number(nameBtn.dataset.payCopyName), state=wizardState.copied[index];
+        if(!e.isTrusted||wizardState.balanceBusy||wizardState.page!=="member"||index!==wizardState.index||!state||state.paymentStage!=="add")return;
         rwphDismissPayAllCopyPopupsSilently();
-        const index = Number(nameBtn.dataset.payCopyName);
-        const row = safeRows[index] || {};
-        const result = await rwphPrefillPayAllMember(row);
-        if (wizardState.copied[index]) wizardState.copied[index].name = !!result.filled;
-        if(!result.filled)rwphShowToast("Select Add To Balance in Torn and retry the prefill. Value copied for manual use.","warn","RWPH Payments");
-        renderWizard();
+        wizardState.balanceBusy=true;nameBtn.disabled=true;state.amount=false;
+        try {
+          const result=await rwphPrefillPayAllMember(safeRows[index]);
+          state.name=!!result.filled;
+          if(!result.filled)rwphShowToast("Select the correct member in Torn and retry Prefill Name / ID. Value copied for manual use.","warn","RWPH Payments");
+        }finally{wizardState.balanceBusy=false;if(panel.isConnected)renderWizard();}
         return;
       }
-
       const amountBtn = e.target.closest?.("[data-pay-copy-amount]");
       if (amountBtn) {
-        if(wizardState.balanceBusy || wizardState.copied[wizardState.index]?.paymentStage==='confirm' || ['submitted','manual'].includes(wizardState.copied[wizardState.index]?.paymentStage))return;
+        const index=Number(amountBtn.dataset.payCopyAmount),state=wizardState.copied[index];
+        if(!e.isTrusted||wizardState.balanceBusy||wizardState.page!=="member"||index!==wizardState.index||!state||state.paymentStage!=="add")return;
         rwphDismissPayAllCopyPopupsSilently();
-        const index = Number(amountBtn.dataset.payCopyAmount);
-        const row = safeRows[index] || {};
-        const result = await rwphPrefillPayAllAmount(row);
-        if (wizardState.copied[index]) wizardState.copied[index].amount = !!result.filled;
-        if(!result.filled)rwphShowToast("Select Add To Balance in Torn and retry the prefill. Value copied for manual use.","warn","RWPH Payments");
-        renderWizard();
+        wizardState.balanceBusy=true;amountBtn.disabled=true;state.amount=false;
+        try {
+          const row=safeRows[index],result=await rwphPrefillPayAllAmount(row);
+          state.name=rwphBalanceMemberMatchesV1667(rwphBalanceFormV1664()?.querySelector('input[name="searchAccount"]'),row);
+          state.amount=!!result.filled;
+          if(result.conflict)rwphShowToast(rwphBalanceConflictMessageV1667,"warn","RWPH Payments");
+          else if(!result.filled)rwphShowToast(result.reason==='member'?"Torn reset or changed the member while switching modes. Prefill Name / ID again, then Prefill Amount.":"Add To Balance or amount could not be verified. Check Torn and retry Prefill Amount. Value copied for manual use.","warn","RWPH Payments");
+        }finally{wizardState.balanceBusy=false;if(panel.isConnected)renderWizard();}
       }
     });
     return panel;
