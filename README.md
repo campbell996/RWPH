@@ -21,8 +21,6 @@
 <p align="center"><strong>Copy and paste below into your Pda user scripts. click the + symbol then configure the remote load/update remote URL. ...COPY URL BELOW... </strong></p>
 <p align="center"><strong>https://raw.githubusercontent.com/campbell996/RWPH/refs/heads/main/rwph.user.js </strong></p>
 
-<p align="center"><strong>Click Download Here to install RWPH or update your existing version.</strong></p>
-
 **Current version:** 1.1.670  
 **Author:** Evil_Panda_420  
 **Game:** [Torn](https://www.torn.com/)
