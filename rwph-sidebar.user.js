@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper — Sidebar UI (Experimental)
 // @namespace    RankedWarPayoutHelper.SidebarUI
 // @author       Evil_Panda_420
-// @version      1.1.659
+// @version      1.1.661
 // @description  Sidebar UI with dedicated early Torn PDA launcher startup and diagnostic support; same normal RWPH faction-header position.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -1652,6 +1652,13 @@
       stopAutoPaymentCheck();
       GM_setValue(PAYWALL_TOKEN_STORAGE_KEY, result.token);
 
+      const paidWizard=document.getElementById('rwph-xanax-send-status');
+      const paidState=paidWizard?.__rwphPaymentWizardState;
+      if(paidState && paidState.code && String(paidState.code)===String(pending.code)) {
+        rwphLicenceLockV1661(paidState);paidState.paymentVerified=true;
+        rwphRenderPaymentHelperWizardV1568(paidWizard);
+      }
+
       const paidQtyText = result.qty && result.addedDays
         ? ` ${result.qty}x Xanax detected = ${result.addedDays} licence day(s) added.`
         : "";
@@ -2837,7 +2844,7 @@
     if (panel.id === 'rw-pay-all-panel' && ['warning','member','complete'].includes(actualPage)) {
       return `rw-pay-all-panel-${actualPage}`;
     }
-    if (panel.id === 'rwph-xanax-send-status' && ['start','licence','alliance','amount','receiver','code','send-amount','review'].includes(actualPage)) {
+    if (panel.id === 'rwph-xanax-send-status' && ['licence','alliance','amount','open-send','receiver','send-amount','open-message','code','review'].includes(actualPage)) {
       return `rwph-xanax-send-status-${actualPage}`;
     }
     return panel.id;
@@ -2919,10 +2926,11 @@
     { id: "rw-pay-all-panel-warning", panelId: "rw-pay-all-panel", page: "warning", label: "Ranked War Payouts — Warning", width: 470, height: 425, className: "rwph-floating-panel rw-pay-all-panel" },
     { id: "rw-pay-all-panel-member", panelId: "rw-pay-all-panel", page: "member", label: "Ranked War Payouts — Member Payment", width: 470, height: 500, className: "rwph-floating-panel rw-pay-all-panel" },
     { id: "rw-pay-all-panel-complete", panelId: "rw-pay-all-panel", page: "complete", label: "Ranked War Payouts — Complete", width: 490, height: 540, className: "rwph-floating-panel rw-pay-all-panel" },
-    { id: "rwph-xanax-send-status-start", panelId: "rwph-xanax-send-status", page: "start", label: "Licence Payment Wizard — Start", width: 440, height: 470, className: "rwph-floating-panel" },
     { id: "rwph-xanax-send-status-licence", panelId: "rwph-xanax-send-status", page: "licence", label: "Licence Payment Wizard — Licence Type", width: 460, height: 610, className: "rwph-floating-panel" },
     { id: "rwph-xanax-send-status-alliance", panelId: "rwph-xanax-send-status", page: "alliance", label: "Licence Payment Wizard — Alliance Factions", width: 480, height: 620, className: "rwph-floating-panel" },
     { id: "rwph-xanax-send-status-amount", panelId: "rwph-xanax-send-status", page: "amount", label: "Licence Payment Wizard — Duration & Cost", width: 440, height: 485, className: "rwph-floating-panel" },
+    { id: "rwph-xanax-send-status-open-send", panelId: "rwph-xanax-send-status", page: "open-send", label: "Licence Payment Wizard — Open Send", width: 440, height: 485, className: "rwph-floating-panel" },
+    { id: "rwph-xanax-send-status-open-message", panelId: "rwph-xanax-send-status", page: "open-message", label: "Licence Payment Wizard — Open Message", width: 440, height: 485, className: "rwph-floating-panel" },
     { id: "rwph-xanax-send-status-receiver", panelId: "rwph-xanax-send-status", page: "receiver", label: "Licence Payment Wizard — Receiver", width: 440, height: 480, className: "rwph-floating-panel" },
     { id: "rwph-xanax-send-status-code", panelId: "rwph-xanax-send-status", page: "code", label: "Licence Payment Wizard — Message Code", width: 440, height: 485, className: "rwph-floating-panel" },
     { id: "rwph-xanax-send-status-send-amount", panelId: "rwph-xanax-send-status", page: "send-amount", label: "Licence Payment Wizard — Prefill Xanax", width: 440, height: 485, className: "rwph-floating-panel" },
@@ -6991,7 +6999,9 @@
     const report = {
       pointsMode: !!reportInput.pointsMode,
       factionName: String(reportInput.factionName || "Ranked War Payout Results"),
-      factionImageUrl: String(reportInput.factionImageUrl || ""),
+      factionImageUrl: rwphFullFactionImageUrlV1546(reportInput.factionImageUrl || ""),
+      factionId: String(reportInput.factionId || ""),
+      resultsDownloadUrl: rwphNewsletterHttpsUrlV1660(reportInput.resultsDownloadUrl || ""),
       totalRespect: Number(reportInput.totalRespect || 0),
       totalPayableEvents: Number(reportInput.totalPayableEvents || 0),
       perUnitAmount: Number(reportInput.perUnitAmount || 0),
@@ -7285,10 +7295,14 @@
     return metrics.map((metric) => `<div class="summary-card"><span>${esc(metric.label)}</span><b>${esc(metric.value)}</b></div>`).join("");
   }
 
+  function rwphNewsletterHttpsUrlV1660(value = "") {
+    try { const u = new URL(String(value || "").trim()); return u.protocol === "https:" && !u.username && !u.password ? u.href : ""; } catch (_) { return ""; }
+  }
+
   function rwphFullFactionImageUrlV1546(value = "") {
-    const raw = String(value || "").trim().replace(/^url\(["']?|["']?\)$/g, "");
-    if (!/^https:\/\/factionimages\.torn\.com\//i.test(raw)) return "";
-    return raw;
+    let raw = String(value || "").trim().replace(/^url\(["']?|["']?\)$/g, "");
+    if (raw.startsWith("//")) raw = "https:" + raw;
+    try { const u = new URL(raw); return u.protocol === "https:" && u.hostname === "factionimages.torn.com" && !u.username && !u.password ? u.href : ""; } catch (_) { return ""; }
   }
 
   function rwphFactionInfoImageStorageKey(factionId = "") {
@@ -7635,6 +7649,7 @@
         pointsMode,
         factionName: String(summary?.factionName || summary?.faction?.name || "Ranked War Payout Results"),
         factionImageUrl,
+        factionId: String(summary?.factionId || ""),
         totalRespect: Number(summary?.totalRespect || list.reduce((sum, r) => sum + Number(r.totalRespect || r.respect || 0), 0)),
         totalPayableEvents: Number(summary?.totalPayableEvents || list.reduce((sum, r) => sum + Number(pointsMode ? (r.payableEvents || 0) : (r.warHits ?? r.attacks ?? 0)), 0)),
         perUnitAmount: Number(pointsMode ? (summary?.perPointAmount || perPointAmount || 0) : (summary?.perHitAmount || perHitAmount || 0)),
@@ -8649,10 +8664,13 @@
     const sectionStyle = (bg, pad = "5px 7px", align = "center") => `${bgStyle(bg)};${borderStyle()};padding:${pad};text-align:${align}`;
     const chunks = [];
 
-    const factionImageUrl = String(report.factionImageUrl || "");
+    const factionImageUrl = rwphFullFactionImageUrlV1546(report.factionImageUrl || "");
     if (factionImageUrl) {
-      chunks.push(`<div style="${sectionStyle(theme.head, "7px", "center")}"><img src="${esc(factionImageUrl)}" alt="${esc(report.factionName || "Faction")}" style="display:block;width:100%;max-width:500px;height:auto;border:0;margin:0 auto"></div>`);
+      chunks.push(`<div style="${sectionStyle(theme.head, "7px", "center")}"><img src="${esc(factionImageUrl)}" alt="${esc(report.factionName || "Faction")}" width="500" style="max-width:100%;height:auto;border:0"></div>`);
     }
+
+    const reportLink = rwphNewsletterHttpsUrlV1660(report.resultsDownloadUrl);
+    if (reportLink) chunks.push(`<div style="${sectionStyle(theme.head)}"><a href="${esc(reportLink)}"><font color="${theme.accent}"><b>Download Full Results HTML</b></font></a></div>`);
 
     chunks.push(`<div style="${sectionStyle(theme.head)}">${accentText("<b>War Summary</b>")} ${mutedText(`<span style="font-size:8px">• ${rows.length} members</span>`)}</div>`);
 
@@ -8838,13 +8856,14 @@
     return panel;
   }
 
-  function rwphOpenNewsletterPanelV1537(newsletterData = null) {
+  function rwphOpenNewsletterPanelV1537(newsletterData = null, reportContext = {}) {
     const data = rwphNormalizeNewsletterDataV1545(newsletterData);
     if (!data) {
       rwphShowToast("Newsletter data is not available for this Results report.", "warning", "RWPH Newsletter");
       return null;
     }
 
+    if (!data.report.factionImageUrl && data.report.factionId) data.report.factionImageUrl = rwphFindFactionInfoImageUrl(data.report.factionId);
     rwphCloseNewsletterPanelV1537();
     rwphEnsureThreeColourThemeSystem();
     rwphApplyPanelThemeChoice();
@@ -8852,6 +8871,7 @@
 
     const panel = document.createElement("div");
     panel.id = "rwph-newsletter-panel";
+    if (reportContext.newsletterHandoff) panel.dataset.rwphNewsletterHandoff = "1";
     panel.className = "rwph-floating-panel rwph-newsletter-panel-v1537";
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "RWPH Newsletter panel");
@@ -8874,8 +8894,19 @@
             <select id="rwph-newsletter-layout-select" style="width:100%;margin-top:5px;">${layoutOptions}</select>
           </label>
           <div style="margin:0;min-width:0;display:flex;flex-direction:column;gap:5px;">
-            <span style="font-weight:850;">Member Cards</span>
-            <button id="rwph-newsletter-member-stats" class="secondary" type="button" style="width:100%;">Member Card Stats</button>
+            <div id="rwph-newsletter-member-stats" class="rw-card" style="padding:8px;min-width:0;display:grid;gap:6px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:5px;"><b>Member Card Stats</b><button id="rwph-newsletter-stat-add" class="secondary" type="button" aria-label="Add member stat" aria-expanded="false" style="min-width:34px;font-size:19px;">+</button></div>
+              <select id="rwph-newsletter-stat-picker" aria-label="Choose a member stat" hidden style="width:100%;display:none;"></select>
+              <div id="rwph-newsletter-stat-chips" style="display:flex;flex-wrap:wrap;gap:5px;"></div>
+            </div>
+          </div>
+          <div class="rw-card" style="grid-column:1/-1;min-width:0;padding:9px;display:grid;gap:7px;">
+            <label>Faction image URL (full faction artwork)<input id="rwph-newsletter-image-url" type="url" value="${esc(data.report.factionImageUrl)}" placeholder="https://factionimages.torn.com/…" style="width:100%;box-sizing:border-box;"></label>
+            <div id="rwph-newsletter-image-status" class="rw-muted" role="status"></div>
+            <label>Full results download link (HTTPS)<input id="rwph-newsletter-report-link" type="url" placeholder="Paste the shared HTML download URL" style="width:100%;box-sizing:border-box;"></label>
+            <button id="rwph-newsletter-download-report" type="button" class="secondary">Download Full Results HTML</button>
+            <div class="rw-muted">Download the exact report, host it where your intended recipients have access, then paste its HTTPS link above. No report is uploaded automatically. In Torn, click the green-outlined Source Code {} icon before pasting the raw HTML.</div>
+            <div id="rwph-newsletter-link-status" class="rw-muted" role="status"></div>
           </div>
           <div id="rwph-newsletter-custom-theme-controls" style="display:none;grid-column:1/-1;min-width:0;padding:9px;border:1px solid var(--rwph-theme-line);border-radius:9px;background:var(--rwph-theme-bg2);">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
@@ -8942,7 +8973,8 @@
     const raw = panel.querySelector("#rwph-newsletter-raw-html");
     const status = panel.querySelector("#rwph-newsletter-status");
     const copy = panel.querySelector("#rwph-copy-newsletter-html");
-    const memberStatsButton = panel.querySelector("#rwph-newsletter-member-stats");
+    const imageInput = panel.querySelector("#rwph-newsletter-image-url");
+    const linkInput = panel.querySelector("#rwph-newsletter-report-link");
     const selectedMemberStats = new Set();
     let newsletterPreviewResizeObserver = null;
     if (preview && typeof ResizeObserver === "function") {
@@ -8984,14 +9016,24 @@
     const renderForMemberStats = (stats) => {
       const isCustom = themeSelect?.value === "custom";
       const customMaster = isCustom ? readCustomThemeFromUi() : null;
-      return rwphRenderNewsletterHtmlV1545(data, themeSelect?.value, layoutSelect?.value, customMaster, Array.from(stats || []));
+      const currentData = {...data, report:{...data.report, factionImageUrl:rwphFullFactionImageUrlV1546(imageInput.value), resultsDownloadUrl:rwphNewsletterHttpsUrlV1660(linkInput.value)}};
+      return rwphRenderNewsletterHtmlV1545(currentData, themeSelect?.value, layoutSelect?.value, customMaster, Array.from(stats || []));
     };
 
     const update = () => {
       const isCustom = themeSelect?.value === "custom";
       if (customControls) customControls.style.display = isCustom ? "block" : "none";
       const rendered = renderForMemberStats(selectedMemberStats);
-      if (preview) { preview.onload = () => rwphFitNewsletterPreviewV1562(preview); preview.srcdoc = rwphBuildNewsletterTornPreviewDocumentV1562(rendered.html); }
+      const imageUrl = rwphFullFactionImageUrlV1546(imageInput.value);
+      const imageStatus = panel.querySelector('#rwph-newsletter-image-status');
+      imageStatus.textContent = imageUrl ? 'Faction image included; check preview.' : 'No valid full faction image URL. Paste the full image address from Faction Info.';
+      const reportLink = rwphNewsletterHttpsUrlV1660(linkInput.value);
+      panel.querySelector('#rwph-newsletter-link-status').textContent = reportLink ? 'Download link included. Verify recipient access before sending.' : 'No recipient download link included yet.';
+      if (preview) { preview.onload = () => {
+        rwphFitNewsletterPreviewV1562(preview);
+        const img = preview.contentDocument?.querySelector('img');
+        if (img && img.complete && !img.naturalWidth) imageStatus.textContent = 'Image failed to load. Check the full faction image address.';
+      }; preview.srcdoc = rwphBuildNewsletterTornPreviewDocumentV1562(rendered.html); }
       if (raw) raw.value = rendered.html;
       if (copy) copy.disabled = !rendered.html || rendered.tooLong;
       if (status) {
@@ -9031,10 +9073,40 @@
       customControlsCollapsed = !customControlsCollapsed;
       syncCustomControlsCollapse();
     });
-    memberStatsButton?.addEventListener("click", (ev) => {
-      try { ev.preventDefault(); ev.stopPropagation(); } catch (_) {}
-      rwphOpenNewsletterMemberStatsPanelV1553(data, selectedMemberStats, update, canEnableMemberStat);
+    const statAdd = panel.querySelector('#rwph-newsletter-stat-add');
+    const statPicker = panel.querySelector('#rwph-newsletter-stat-picker');
+    const statChips = panel.querySelector('#rwph-newsletter-stat-chips');
+    const statDefinitions = rwphNewsletterMemberStatDefinitionsV1558(data);
+    const showStatPicker = (show) => {
+      statPicker.hidden = !show; statPicker.style.display = show ? 'block' : 'none';
+      statAdd.setAttribute('aria-expanded', String(show));
+      if (show) statPicker.focus();
+    };
+    const refreshStatChips = () => {
+      statPicker.replaceChildren(new Option('Choose a stat…',''));
+      statChips.replaceChildren();
+      for (const def of statDefinitions) {
+        if (!selectedMemberStats.has(def.key)) { statPicker.add(new Option(def.label,def.key)); continue; }
+        const chip = document.createElement('button'); chip.type='button'; chip.className='secondary';
+        chip.textContent=def.label+' ×'; chip.setAttribute('aria-label','Remove '+def.label);
+        chip.addEventListener('click',()=>{selectedMemberStats.delete(def.key);refreshStatChips();update();});
+        statChips.appendChild(chip);
+      }
+      statAdd.disabled = statPicker.options.length <= 1;
+      if (statAdd.disabled) showStatPicker(false);
+    };
+    statAdd.addEventListener('click',()=>showStatPicker(statPicker.hidden));
+    statPicker.addEventListener('change',()=>{
+      const key=statPicker.value;
+      if (key && statDefinitions.some(d=>d.key===key) && canEnableMemberStat(key)) selectedMemberStats.add(key);
+      showStatPicker(false);refreshStatChips();update();
     });
+    refreshStatChips();
+    const reportDownload = panel.querySelector('#rwph-newsletter-download-report');
+    reportDownload.disabled = !reportContext?.html;
+    reportDownload.addEventListener('click',()=>rwphDownloadResultsHtmlFromContextV1538(reportContext));
+    imageInput.addEventListener('input',update);
+    linkInput.addEventListener('input',update);
     customColourInputs.forEach((input) => input.addEventListener("input", () => {
       const prop = String(input.dataset.rwphNewsletterCustomColour || "");
       const hexInput = panel.querySelector(`[data-rwph-newsletter-custom-hex="${prop}"]`);
@@ -9119,8 +9191,86 @@
     return ok;
   }
 
+  const RWPH_NEWSLETTER_URL_V1660 = "https://www.torn.com/factions.php?step=your&type=1#/tab=controls&option=newsletter";
+  const RWPH_NEWSLETTER_HANDOFF_V1660 = "rwph_newsletter_handoff_v1660";
+
+  function rwphIsNewsletterPageV1660() {
+    return location.pathname === "/factions.php" && new URLSearchParams(location.search).get("step") === "your" && new URLSearchParams(location.hash.replace(/^#\/?/, "")).get("option") === "newsletter";
+  }
+
+  function rwphMarkNewsletterSourceV1660() {
+    if (!rwphIsNewsletterPageV1660()) return;
+    if (!document.getElementById("rwph-newsletter-source-guide-style")) {
+      const style = document.createElement("style");
+      style.id = "rwph-newsletter-source-guide-style";
+      style.textContent = '[data-rwph-newsletter-source-guide]{outline:3px solid #24e85c!important;outline-offset:-2px!important;border-radius:4px!important;box-shadow:0 0 5px #24e85c!important}';
+      (document.head || document.documentElement).appendChild(style);
+    }
+    const selector = 'button,[role="button"],a,.mce-btn,.tox-tbtn,[data-command],[data-cmd],[data-action],[title],[aria-label],[data-tooltip]';
+    for (const el of document.querySelectorAll(selector)) {
+      if (el.closest('#rwph-newsletter-panel,#rwph-sidebar-workspace')) continue;
+      const label = ['title','aria-label','data-tooltip','data-command','data-cmd','data-action'].map(k=>el.getAttribute(k)||'').join(' ');
+      const codeIcon = el.querySelector?.('.mce-i-code,.tox-icon-code,[data-icon="code"]');
+      if (!/\bsource\s*code\b|\bhtml\s*source\b|^\s*code\s*$/i.test(label) && !codeIcon && !/^\s*\{\}\s*$/.test(el.textContent || '')) continue;
+      const button = el.closest('button,[role="button"],a,.mce-btn,.tox-tbtn') || el;
+      if (!button.hasAttribute('data-rwph-newsletter-source-guide')) button.setAttribute('data-rwph-newsletter-source-guide','1');
+    }
+  }
+
+  function rwphInstallNewsletterHandoffV1660() {
+    if (window.__rwphNewsletterHandoffV1660) return;
+    window.__rwphNewsletterHandoffV1660 = true;
+    const resume = () => {
+      if (!rwphIsNewsletterPageV1660()) {
+        document.querySelectorAll('[data-rwph-newsletter-source-guide]').forEach(el=>el.removeAttribute('data-rwph-newsletter-source-guide'));
+        return;
+      }
+      rwphMarkNewsletterSourceV1660();
+      let key = '';
+      try { key = sessionStorage.getItem(RWPH_NEWSLETTER_HANDOFF_V1660) || ''; } catch (_) {}
+      if (!key) return;
+      try {
+        const payload = JSON.parse(GM_getValue(key, '') || 'null');
+        if (!payload || Date.now() - payload.createdAt > 10*60*1000) { sessionStorage.removeItem(RWPH_NEWSLETTER_HANDOFF_V1660); GM_setValue(key,''); return; }
+        if (window.__rwphNewsletterOpeningV1660) return;
+        window.__rwphNewsletterOpeningV1660 = true;
+        setTimeout(() => {
+          window.__rwphNewsletterOpeningV1660 = false;
+          if (!rwphIsNewsletterPageV1660()) return;
+          try {
+            const panel = rwphOpenNewsletterPanelV1537(payload.context.newsletterData, {...payload.context, newsletterHandoff:true});
+            if (panel) { sessionStorage.removeItem(RWPH_NEWSLETTER_HANDOFF_V1660); GM_setValue(key,''); }
+          } catch (e) { console.warn('RWPH newsletter handoff failed:', e); }
+        }, 650);
+      } catch (e) { console.warn('RWPH newsletter recovery failed:',e); }
+    };
+    window.addEventListener('hashchange',resume);
+    window.addEventListener('popstate',resume);
+    setInterval(resume,1000);
+    resume();
+  }
+
   function rwphOpenResultsNewsletterFromContextV1538(context = {}) {
-    return rwphOpenNewsletterPanelV1537(context.newsletterData || null);
+    if (!rwphNormalizeNewsletterDataV1545(context.newsletterData)) {
+      rwphShowToast('Newsletter data is not available for this report.', 'warning', 'RWPH Newsletter'); return null;
+    }
+    try {
+      const key = 'rwphNewsletterHandoff:' + Date.now() + ':' + Math.random().toString(36).slice(2);
+      GM_setValue(key, JSON.stringify({createdAt:Date.now(),context}));
+      sessionStorage.setItem(RWPH_NEWSLETTER_HANDOFF_V1660,key);
+      sessionStorage.removeItem('rwph_payments_only_tab');
+      rwphCloseResultsForPaymentsHandoff();
+      closePayAllCopyPanel();
+      rwphSidebarCloseWorkspace();
+      document.getElementById('rw-payout-helper')?.remove();
+      rwphInstallNewsletterHandoffV1660();
+      if (!rwphIsNewsletterPageV1660()) location.assign(RWPH_NEWSLETTER_URL_V1660);
+      return true;
+    } catch (e) {
+      console.warn('RWPH newsletter navigation failed:',e);
+      rwphShowToast('Unable to navigate to Torn Newsletter. Open faction controls manually.', 'warning', 'RWPH Newsletter');
+      return rwphOpenNewsletterPanelV1537(context.newsletterData,context);
+    }
   }
 
   function rwphBindResultsPanelActionsV1537(tab, sourceHtml = "") {
@@ -12312,14 +12462,10 @@
   function rwphFindMessageField(panel) {
     const scope = panel || document;
     const fields = Array.from(scope.querySelectorAll("textarea, input[type='text'], input:not([type]), [contenteditable='true']"))
-      .filter(rwphSendHelperVisible);
-
-    return fields.find((el) => {
-      const tag = el.tagName.toLowerCase();
-      const meta = `${el.placeholder || ""} ${el.name || ""} ${el.id || ""} ${el.className || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
-      const wrap = rwphSendHelperText(el.closest?.("label, div, li") || el.parentElement);
-      return tag === "textarea" || el.getAttribute("contenteditable") === "true" || meta.includes("message") || wrap.includes("message") || wrap.includes("comment");
-    }) || null;
+      .filter(rwphSendHelperVisible).filter(el=>!el.closest('#rwph-xanax-send-status,#rwph-inline-slot,#rw-payout-helper,#rwph-sidebar-workspace,[id*="chat" i],[class*="chat" i]'));
+    const meta = el => `${el.placeholder || ""} ${el.name || ""} ${el.id || ""} ${el.className || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
+    return fields.find(el=>/message|comment/.test(meta(el))) ||
+      fields.find(el=>el.tagName==='TEXTAREA'||el.getAttribute('contenteditable')==='true') || null;
   }
 
   function rwphFindXanaxAmountField(panel) {
@@ -12448,9 +12594,51 @@
   }
   function rwphIncludePurchaserInFactionSelectionV1570(_state) { /* Faction licences now follow faction IDs, not selected user IDs. */ }
 
+  // v1.1.661: one explicit, trusted wizard click per native action. No timers or automatic submissions.
+  function rwphLicenceNativeControlV1661(state, action) {
+    const visible = el => rwphSendHelperVisible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && !el.closest('#rwph-inline-slot,#rwph-xanax-send-status,#rw-payout-helper,#rwph-sidebar-workspace,#rw-pay-all-panel,[id*="chat" i],[class*="chat" i]');
+    const controls = 'button,a,[role="button"],input[type="button"],input[type="submit"]';
+    const matches = (el, pattern) => [el.textContent,el.value,el.title,el.getAttribute('aria-label'),el.getAttribute('data-label')].some(x => pattern.test(String(x||'').replace(/\s+/g,' ').trim()));
+    const rows = Array.from(document.querySelectorAll('[data-item="206"],[data-item-id="206"],[data-itemid="206"],li[data-id="206"]')).filter(visible);
+    const scopes = Array.from(document.querySelectorAll('form,[role="dialog"],[class*="modal" i],[class*="send" i]')).filter(el=>visible(el)&&(/\bxanax\b/i.test(el.textContent||'')||rows.some(row=>row.contains(el))));
+    const unique = list => { const a=[...new Set(list)];return a.length===1?a[0]:null; };
+    const within = (regions,pattern) => unique(regions.flatMap(region=>Array.from(region.querySelectorAll(controls)).filter(el=>visible(el)&&matches(el,pattern))));
+    if(action==='open-send') return within([...rows,...scopes],/^send this item$/i);
+    if(action==='open-message') return within([...rows,...scopes],/^(?:\+\s*)?add(?:\s+a)?\s+message(?:\s*\+)?$/i);
+    if(action==='send') {
+      // Verify the visible recipient, exact quantity and exact payment code within the same Xanax form.
+      const verified=scopes.filter(scope=>{
+        const user=rwphFindUserField(scope), qty=rwphFindXanaxAmountField(scope), msg=rwphFindMessageField(scope);
+        const receiver=String(user?.value||'').trim().toLowerCase();
+        const identity=receiver===PAYMENT_RECEIVER_ID||receiver===PAYMENT_RECEIVER_TEXT.toLowerCase()||receiver===PAYMENT_RECEIVER_NAME.toLowerCase();
+        return identity && Number(qty?.value)===Number(state.amount) && !!state.code && String(msg?.value??msg?.textContent??'').trim()===state.code;
+      });
+      return within(verified,/^(?:send|send item|send xanax|send now)$/i);
+    }
+    if(action==='confirm') {
+      if(!state.sendRequested)return null;
+      // Fail closed: confirmation must identify Xanax and its intended recipient, not a generic Yes elsewhere.
+      const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[class*="confirm" i],[class*="modal" i],[class*="dialog" i]')).filter(el=>{
+        if(!visible(el))return false;
+        const text=String(el.textContent||'');
+        return /\bxanax\b/i.test(text) && (text.includes(PAYMENT_RECEIVER_ID)||text.toLowerCase().includes(PAYMENT_RECEIVER_NAME.toLowerCase())) && new RegExp('(?:^|\\D)'+Number(state.amount)+'(?:\\D|$)').test(text);
+      });
+      return within(dialogs,/^(?:yes|yes,? send|yes,? confirm|confirm send)$/i);
+    }
+    return null;
+  }
+  function rwphLicenceSubmissionLockedV1661(state) {
+    if(state.submitted)return true;
+    try{return !!state.code && sessionStorage.getItem('rwph_licence_submitted_v1661:'+state.code)==='1';}catch(_){return false;}
+  }
+  function rwphLicenceLockV1661(state) {
+    state.submitted=true;
+    if(!state.setupPreview && state.code)try{sessionStorage.setItem('rwph_licence_submitted_v1661:'+state.code,'1');}catch(_){}
+  }
+
   function rwphPaymentHelperWizardPageHtmlV1568(state) {
     rwphIncludePurchaserInFactionSelectionV1570(state);
-    const page = String(state?.page || "start");
+    const page = String(state?.page || "licence");
     const qty = rwphClampXanaxAmountV1568(state?.amount || 1);
     const daysPerItem = Math.max(1, Math.floor(Number(state?.daysPerItem || 10)));
     const quote = rwphGroupLicenceQuoteV1625(state);
@@ -12466,13 +12654,13 @@
       </div>`;
 
     if (page === "licence") return `
-      <div class="rwph-xanax-wizard-page"><div class="rwph-xanax-wizard-progress">Step 1 · Licence type</div>
+      <div class="rwph-xanax-wizard-page"><div class="rwph-xanax-wizard-progress">Step 1 of 8 · Licence type</div>${message ? `<div class="rwph-xanax-helper-message${errorClass}">${message}</div>` : ""}
       <div class="rwph-xanax-wizard-card"><div class="rwph-xanax-wizard-heading">Choose who your licence covers</div>
         <label><input type="radio" name="rwph-licence-mode" value="faction" ${state.mode === 'faction' ? 'checked' : ''}> <b>Faction Licence</b> — 1 Xanax every 10 days, no discounts; members of your faction with BOTH Faction API Access and Money Giving</label>
         <label><input type="radio" name="rwph-licence-mode" value="alliance" ${state.mode === 'alliance' ? 'checked' : ''}> <b>Alliance Licence</b> — 1 Xanax per faction every 10 days; your faction plus chosen additional factions; minimum 30 days</label>
         <div class="rwph-xanax-wizard-copy">Only members of a covered faction with BOTH Faction API Access and Money Giving permission can use RWPH. Members of ANY covered faction with both permissions can extend its existing alliance licence; the group owner manages additions.</div>
         ${state.mode === 'alliance' ? '<div class="rwph-xanax-days-result">Alliance licence requires at least 1 added faction. Every added faction gives 1 Xanax discount per 30 days, with no discount cap. For purchases of 360+ days, the discount becomes 1.5× on every block (fractional discounts round down to whole Xanax).</div>' : ''}
-      </div>${nav(state.mode === 'alliance' ? 'Manage Alliance Factions' : 'Choose Licence Duration')}</div>`;
+      </div>${nav(state.mode === 'alliance' ? 'Manage Alliance Factions' : 'Choose Licence Duration', false)}</div>`;
 
     if (page === "alliance") return `
       <div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="alliance">
@@ -12495,7 +12683,7 @@
 
     if (page === "amount") return `
       <div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="amount">
-        <div class="rwph-xanax-wizard-progress">Step 2 · Choose licence duration and confirm price</div>
+        <div class="rwph-xanax-wizard-progress">Step 2 of 8 · Choose licence duration and confirm price</div>
         <div class="rwph-xanax-wizard-card rwph-helper-expected-action">
           <div class="rwph-xanax-wizard-heading">How many days of licence?</div>
           <div class="rwph-xanax-wizard-copy">${state.mode === 'alliance' ? 'Alliance Licence — minimum 30 days, 30-day increments; 1.5× discount at 360+ days' : 'Faction Licence — 10-day increments; no discounts'}</div>
@@ -12506,45 +12694,56 @@
           <div class="rw-muted">The Cloudflare backend validates the licence type, faction list, duration and total price before issuing a payment code. You must send the exact quoted amount.</div>
         </div>${nav('Confirm Price & Create Payment Code')}</div>`;
 
+    if (page === "open-send" || page === "open-message") {
+      const sending=page==='open-send';
+      const label=sending?'Open Xanax — Send this item':'Open Xanax — Add Message';
+      return `<div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="${page}">
+        <div class="rwph-xanax-wizard-progress">Step ${sending?3:6} of 8 · ${label}</div>
+        <div class="rwph-xanax-wizard-card"><div class="rwph-xanax-wizard-heading">${label}</div>
+        <div class="rwph-xanax-wizard-copy">${sending?'Open Drugs and locate Xanax in Torn first.':'Open the message field in the Xanax send form.'} Press the button to activate the matching visible Torn control. If not found, open it manually, then continue.</div>
+        <button type="button" id="rwph-payment-helper-${page}" class="primary rwph-helper-expected-action">${label}</button></div>
+        ${nav(sending?'Continue to Name / ID':'Continue to Message Code')}</div>`;
+    }
+
     if (page === "receiver") return `
       <div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="receiver">
-        <div class="rwph-xanax-wizard-progress">Step 3 of 6 · Prefill Name / ID</div>
+        <div class="rwph-xanax-wizard-progress">Step 4 of 8 · Prefill Name / ID</div>
         <div class="rwph-xanax-wizard-card">
           <div class="rwph-xanax-wizard-heading">Prefill the receiver</div>
           <div class="rwph-xanax-wizard-copy">Torn receiver: <b>${esc(PAYMENT_RECEIVER_TEXT)}</b></div>
           <button id="rwph-payment-helper-prefill-name" type="button" class="primary ${state?.receiverDone ? "rwph-xanax-step-done" : "rwph-helper-expected-action"}">${state?.receiverDone ? "Prefill Name / ID ✓" : "Prefill Name / ID"}</button>
           <div class="rw-muted">RWPH prefills the visible Torn receiver field and also copies the value as a fallback.</div>
         </div>
-        ${nav("Prefill Message Code", true, state?.receiverDone ? "rwph-helper-expected-action" : "")}
+        ${nav("Prefill Xanax Amount", true, state?.receiverDone ? "rwph-helper-expected-action" : "")}
       </div>`;
 
     if (page === "code") return `
       <div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="code">
-        <div class="rwph-xanax-wizard-progress">Step 4 of 6 · Prefill message code</div>
+        <div class="rwph-xanax-wizard-progress">Step 7 of 8 · Prefill message code</div>
         <div class="rwph-xanax-wizard-card">
           <div class="rwph-xanax-wizard-heading">Prefill the Add Message field</div>
           <div class="rwph-xanax-wizard-code">${esc(code)}</div>
           <button id="rwph-payment-helper-prefill-code" type="button" class="primary ${state?.codeDone ? "rwph-xanax-step-done" : "rwph-helper-expected-action"}">${state?.codeDone ? "Prefill Message Code ✓" : "Prefill Message Code"}</button>
           <div class="rw-muted">The exact payment code must be in Torn's Add Message field for automatic verification.</div>
         </div>
-        ${nav("Prefill Xanax Amount", true, state?.codeDone ? "rwph-helper-expected-action" : "")}
+        ${nav("Review Payment", true, state?.codeDone ? "rwph-helper-expected-action" : "")}
       </div>`;
 
     if (page === "send-amount") return `
       <div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="send-amount">
-        <div class="rwph-xanax-wizard-progress">Step 5 of 6 · Prefill Xanax amount</div>
+        <div class="rwph-xanax-wizard-progress">Step 5 of 8 · Prefill Xanax amount</div>
         <div class="rwph-xanax-wizard-card">
           <div class="rwph-xanax-wizard-heading">Prefill the Xanax send amount</div>
           <div class="rwph-xanax-days-result"><b>${qty} Xanax</b> = <b>${totalDays} licence days</b></div>
           <button id="rwph-payment-helper-prefill-amount" type="button" class="primary ${state?.amountDone ? "rwph-xanax-step-done" : "rwph-helper-expected-action"}">${state?.amountDone ? `Prefill Xanax Amount (${qty}) ✓` : `Prefill Xanax Amount (${qty})`}</button>
           <div class="rw-muted">This button prefills the Xanax quantity/amount input in the Torn Send Item form you opened. It never clicks Send or Confirm.</div>
         </div>
-        ${nav("Review Payment", true, state?.amountDone ? "rwph-helper-expected-action" : "")}
+        ${nav("Open Add Message", true, state?.amountDone ? "rwph-helper-expected-action" : "")}
       </div>`;
 
     if (page === "review") return `
       <div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="review">
-        <div class="rwph-xanax-wizard-progress">Step 6 of 6 · Review and manually send</div>
+        <div class="rwph-xanax-wizard-progress">Step 8 of 8 · Review and manually send</div>
         <div class="rwph-xanax-wizard-card rwph-helper-expected-action">
           <div class="rwph-xanax-wizard-heading">Review Torn before sending</div>
           <div class="rwph-xanax-review-grid">
@@ -12554,28 +12753,14 @@
             <div><span>Amount</span><b>${qty} Xanax</b></div>
             <div><span>Licence type</span><b>${state.mode === 'alliance' ? `Alliance (${quote.totalFactions} factions)` : 'Faction (entire eligible faction)'}</b></div><div><span>Licence time</span><b>${totalDays} days</b></div>
           </div>
-          <div class="rwph-xanax-final-warning"><b>Final action is manual:</b> review Torn's visible fields, then press Torn's Send/Confirm control yourself. RWPH is already checking automatically for the payment.</div>
+          <div class="rwph-xanax-final-warning">${state.paymentVerified?'Payment verified by RWPH. Do not send again.':rwphLicenceSubmissionLockedV1661(state)?'Confirmation requested. Await backend verification; do not send again.':'Review the actual Torn fields before sending. Each button requires a separate click; no automatic confirmation.'}</div>
+          <button type="button" id="rwph-payment-helper-native-send" class="primary" ${state.sendRequested||rwphLicenceSubmissionLockedV1661(state)?'disabled':''}>${state.sendRequested?'Send opened ✓':'Open Torn Send'}</button>
+          <button type="button" id="rwph-payment-helper-native-confirm" class="primary" ${!state.sendRequested||rwphLicenceSubmissionLockedV1661(state)?'disabled':''}>${rwphLicenceSubmissionLockedV1661(state)?'Confirmation requested ✓':'Confirm Send — Yes'}</button>
         </div>
-        <div class="rwph-xanax-wizard-nav"><button id="rwph-payment-helper-back" type="button" class="secondary">Back</button><button id="rwph-payment-helper-close-wizard" type="button" class="secondary">Close Helper</button></div>
+        <div class="rwph-xanax-wizard-nav"><button id="rwph-payment-helper-back" type="button" class="secondary" ${rwphLicenceSubmissionLockedV1661(state)?'disabled style="opacity:.35!important;cursor:not-allowed!important"':''}>Back</button><button id="rwph-payment-helper-close-wizard" type="button" class="secondary">Close Helper</button></div>
       </div>`;
 
-    return `
-      <div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="start">
-        <div class="rwph-xanax-wizard-progress">Step 1 of 6 · Open the Torn send form</div>
-        ${message ? `<div class="rwph-xanax-helper-message${errorClass}">${message}</div>` : ""}
-        <div class="rwph-xanax-wizard-card">
-          <div class="rwph-xanax-wizard-heading">Prepare the Xanax payment in Torn</div>
-          <ol class="rwph-xanax-step-list rwph-xanax-wizard-list">
-            <li>Open your Torn <b>Items</b> page.</li>
-            <li>Find your <b>Xanax</b>.</li>
-            <li>Click <b>Send this item</b> yourself.</li>
-            <li>Click <b>Add Message</b> yourself.</li>
-            <li><b>Do not type anything yet.</b> Leave the receiver, message and amount for the RWPH wizard steps.</li>
-          </ol>
-          <div class="rwph-xanax-safety-note">RWPH only prefills visible fields. It never clicks Torn's Send/Confirm control and never sends an item automatically.</div>
-        </div>
-        ${nav("Select Licence Type", false)}
-      </div>`;
+    return rwphPaymentHelperWizardPageHtmlV1568({...state,page:'licence'});
   }
 
   function rwphPaymentHelperHtml(code, message, isError = false) {
@@ -12645,6 +12830,7 @@
     if (!state || !stage) return;
     state.amount = rwphClampXanaxAmountV1568(state.amount);
     if (!state.code) state.amount = rwphGroupLicenceQuoteV1625(state).amount;
+    if(rwphLicenceSubmissionLockedV1661(state))state.page="review";
     stage.innerHTML = rwphPaymentHelperWizardPageHtmlV1568(state);
     rwphSetWizardLayoutPageV1600(box, state.page);
     try { box.querySelector(".rwph-xanax-scroll")?.scrollTo?.({ top: 0, behavior: "auto" }); } catch (_) {}
@@ -12691,7 +12877,7 @@
     if (!box) return null;
     box.dataset.rwphPaymentCode = String(code || "");
     box.__rwphPaymentWizardState = {
-      page: "start",
+      page: "licence",
       mode: "faction", selectedFactions: [], factionResults: [], factionSearch: '',
       ownerFactionName: '', ownFactionId: '', ownerFactionId: '', allianceCode: '',
       originalAllianceFactionIds: [], canEditFactions: true, allianceLoaded: false,
@@ -12712,8 +12898,8 @@
 
   function rwphPaymentHelperPageOrderV1625(state) {
     return state.mode === 'alliance'
-      ? ['start','licence','alliance','amount','receiver','code','send-amount','review']
-      : ['start','licence','amount','receiver','code','send-amount','review'];
+      ? ['licence','alliance','amount','open-send','receiver','send-amount','open-message','code','review']
+      : ['licence','amount','open-send','receiver','send-amount','open-message','code','review'];
   }
   function rwphPaymentHelperNextPageV1568(state) {
     const order = rwphPaymentHelperPageOrderV1625(state);
@@ -12754,7 +12940,18 @@
     });
     document.addEventListener("click", async (e) => {
       const target = e.target?.closest?.("#rwph-xanax-send-status button");
-      if (!target) return;
+      if (!target) {
+        const box=document.getElementById('rwph-xanax-send-status'), state=box?.__rwphPaymentWizardState;
+        if(e.isTrusted && state?.page==='review' && !rwphLicenceSubmissionLockedV1661(state)) {
+          const clicked=e.target?.closest?.('button,a,[role="button"],input[type="button"],input[type="submit"]');
+          if(clicked && clicked===rwphLicenceNativeControlV1661({...state,sendRequested:true},'confirm')) {
+            rwphLicenceLockV1661(state);rwphRenderPaymentHelperWizardV1568(box);
+          } else if(clicked && clicked===rwphLicenceNativeControlV1661(state,'send')) {
+            state.sendRequested=true;rwphRenderPaymentHelperWizardV1568(box);
+          }
+        }
+        return;
+      }
       const box = target.closest("#rwph-xanax-send-status");
       const state = box?.__rwphPaymentWizardState;
 
@@ -12813,7 +13010,26 @@
         rwphRenderPaymentHelperWizardV1568(box);
         return;
       }
+      if (['rwph-payment-helper-open-send','rwph-payment-helper-open-message','rwph-payment-helper-native-send','rwph-payment-helper-native-confirm'].includes(target.id)) {
+        e.preventDefault();
+        if(!e.isTrusted || rwphLicenceSubmissionLockedV1661(state))return;
+        const action=({'rwph-payment-helper-open-send':'open-send','rwph-payment-helper-open-message':'open-message','rwph-payment-helper-native-send':'send','rwph-payment-helper-native-confirm':'confirm'})[target.id];
+        if((action==='send'||action==='confirm') && state.page!=='review')return;
+        if((action==='open-send'||action==='open-message') && state.page!==action)return;
+        if(action==='send' && state.sendRequested)return;
+        if(action==='confirm' && !state.sendRequested)return;
+        const native=state.setupPreview?null:rwphLicenceNativeControlV1661(state,action);
+        if(!native&&!state.setupPreview){rwphShowToast('Could not safely identify the matching Xanax control. Use Torn’s visible control manually; do not send twice.', 'warning','RWPH Licence Payment Wizard');return;}
+        if(action==='confirm')rwphLicenceLockV1661(state);
+        if(action==='send')state.sendRequested=true;
+        if(native)native.click(); // exactly one native click, synchronously from the user's separate click
+        if(action==='open-send'||action==='open-message')state.page=rwphPaymentHelperNextPageV1568(state);
+        rwphRenderPaymentHelperWizardV1568(box);
+        return;
+      }
       if (target.id === "rwph-payment-helper-back") {
+        if(rwphLicenceSubmissionLockedV1661(state))return;
+        state.sendRequested=false;
         e.preventDefault();
         state.page = rwphPaymentHelperPreviousPageV1568(state);
         rwphRenderPaymentHelperWizardV1568(box);
@@ -12884,27 +13100,27 @@
 
       if (target.id === "rwph-payment-helper-prefill-name") {
         e.preventDefault();
-        state.receiverDone = true;
-        rwphRenderPaymentHelperWizardV1568(box);
         const res = state.setupPreview ? { ok: true } : await rwphPasteReceiverIntoOpenForm();
+        state.receiverDone = !!res.ok;
+        rwphRenderPaymentHelperWizardV1568(box);
         rwphShowToast(res.ok ? `Name / ID prefilled: ${PAYMENT_RECEIVER_TEXT}. Review the Torn field.` : res.error, res.ok ? "info" : "warn", "RWPH Licence Payment Wizard");
         return;
       }
 
       if (target.id === "rwph-payment-helper-prefill-code") {
         e.preventDefault();
-        state.codeDone = true;
-        rwphRenderPaymentHelperWizardV1568(box);
         const res = state.setupPreview ? { ok: true } : await rwphPastePaymentCodeIntoOpenForm(state.code || code);
+        state.codeDone = !!res.ok;
+        rwphRenderPaymentHelperWizardV1568(box);
         rwphShowToast(res.ok ? "Message code prefilled into Torn's Add Message field. Review it before sending." : res.error, res.ok ? "info" : "warn", "RWPH Licence Payment Wizard");
         return;
       }
 
       if (target.id === "rwph-payment-helper-prefill-amount") {
         e.preventDefault();
-        state.amountDone = true;
-        rwphRenderPaymentHelperWizardV1568(box);
         const res = state.setupPreview ? { ok: true, amount: state.amount } : await rwphPasteXanaxAmountIntoOpenForm(state.amount);
+        state.amountDone = !!res.ok;
+        rwphRenderPaymentHelperWizardV1568(box);
         rwphShowToast(res.ok ? `Xanax amount prefilled: ${state.amount}. Review the Torn amount before sending.` : res.error, res.ok ? "info" : "warn", "RWPH Licence Payment Wizard");
       }
     });
@@ -12963,7 +13179,7 @@
       // whether or not that faction originally bought the alliance.
       await rwphLoadExistingAllianceV1631(box, wizard);
       if (wizard.existingAlliance) { wizard.mode = 'alliance'; wizard.durationDays = 30; }
-      if (wizard.page === 'start' || wizard.page === 'licence') rwphRenderPaymentHelperWizardV1568(box);
+      if (wizard.page === 'licence') rwphRenderPaymentHelperWizardV1568(box);
       return;
     }
 
@@ -13061,7 +13277,7 @@
     rwphRenderPaymentHelperPanel(
       code,
       recoveredPayment
-        ? `The previous payment code was no longer active, so RWPH restored/created the current database-backed code automatically. Open your <b>${esc(PAYMENT_ITEM_NAME)}</b>, manually open <b>Send this item</b> and <b>Add Message</b>, then follow the Licence Payment Wizard wizard one step at a time.`
+        ? `The previous payment code was no longer active, so RWPH restored/created the current database-backed code automatically. Open your <b>${esc(PAYMENT_ITEM_NAME)}</b>, then follow the Licence Payment Wizard one step at a time. Each Torn action requires its own click.`
         : ""
     );
     try {
@@ -13645,7 +13861,7 @@
         <ul class="rw-how-list">
           <li><b>Licence time:</b> the Licence Payment Wizard lets you select faction/alliance coverage and duration, then the Worker calculates the exact Xanax price including all applicable discounts.</li>
           <li><b>Payment code:</b> use the exact generated RWPH message code with the Xanax send. RWPH checks the pending payment automatically.</li>
-          <li><b>Wizard flow:</b> open Items → Xanax → Send this item → Add Message, choose the Xanax amount, then follow Prefill Name / ID → Prefill Message Code → Prefill Xanax Amount → final manual review/send.</li>
+          <li><b>Wizard flow:</b> choose licence type and duration → open Xanax Send → Prefill Name / ID → Prefill Xanax Amount → open Add Message → Prefill Message Code → review and separately click Send and Confirm.</li>
           <li><b>You confirm:</b> RWPH never presses Torn's final Send/Confirm button for you. Check the item, recipient, amount and message before manually submitting.</li>
           <li><b>Your Expiration:</b> shows the current licence expiry/time remaining.</li>
         </ul>
@@ -13723,7 +13939,7 @@
           <li><b>Theme / Colour:</b> choose from 42 preset palettes or <b>Custom</b>. Every preset and Custom use the same three master controls as RWPH panels: Panels / Cards / Rows / Inputs, All Text, and All Outlines / Borders / Accents. RWPH derives the secondary depth, muted tones, headers and supporting borders automatically.</li>
           <li><b>Newsletter Layout:</b> choose from 3 rebuilt Torn-safe layouts: Panel Cards — 2 Column, Leaderboard — 1 Column, and Compact Cards — 3 Column. Layout and colour theme are independent.</li>
           <li><b>Faction artwork:</b> newsletters use the full faction image from Torn Faction Info, not the small faction tag image.</li>
-          <li><b>Member Card Stats:</b> opens a separate panel of optional member-stat checkboxes. Only member stats used by the current report calculation are listed, including enabled categories that are 0, and all optional checkboxes start off. Member name/rank, Pay Amount and the report primary stat (Points for Advanced, War Hits for Basic) stay visible. Ticking a stat updates Preview, character count and Raw HTML immediately.</li>
+          <li><b>Member Card Stats:</b> Use + to add optional member stats, and click an added stat to remove it. Only member stats used by the current report calculation are listed, including enabled categories that are 0, and all optional checkboxes start off. Member name/rank, Pay Amount and the report primary stat (Points for Advanced, War Hits for Basic) stay visible. Ticking a stat updates Preview, character count and Raw HTML immediately.</li>
           <li><b>Torn Newsletter / Message Preview:</b> renders the exact generated responsive Torn-safe Raw HTML at the 760px desktop canvas and scales that canvas down inside the Preview card without reflowing it. The sent HTML shrinks to phone/PDA message width without horizontal scrolling. Background, text and outline colours are emitted directly in the same HTML used for Copy. Theme, layout and Member Card Stats update both Preview and Raw HTML together.</li>
           <li><b>Torn HTML limit:</b> RWPH shows the live character count and blocks copying if generated HTML exceeds 65,535 characters. Layouts are compacted for reports up to 120 member cards.</li>
           <li><b>Copy Raw HTML Code:</b> copies the currently selected themed/layout HTML for pasting into a Torn newsletter.</li>
@@ -16505,7 +16721,7 @@
     try{rwphSetPanelOpenState(false);setLauncherOpenState(false);}catch(_){}
   }
   function rwphSidebarDock(panel) {
-    if(!panel||!panel.isConnected||rwphSidebar.closing)return false;
+    if(!panel||!panel.isConnected||rwphSidebar.closing||panel.dataset.rwphNewsletterHandoff==='1')return false;
     if(!Object.prototype.hasOwnProperty.call(RWPH_SIDEBAR_DOCK_IDS,panel.id))return false;
     const shell=rwphSidebarEnsure();
     const content=shell.querySelector('#rwph-sidebar-content');
@@ -16862,7 +17078,7 @@
       } else if (tab==='newsletter') {
         if(!panelNow().length){
           const ctx=rwphGetStoredPayAllReportContext();
-          if(ctx?.newsletterData)rwphOpenNewsletterPanelV1537(ctx.newsletterData);
+          if(ctx?.newsletterData)rwphOpenNewsletterPanelV1537(ctx.newsletterData,ctx);
         }
       } else if (tab==='licence') {
         const main=await rwphSidebarEnsureMain();
@@ -17941,5 +18157,7 @@
   rwphInstallXanaxInventoryGuideV1636();
   rwphInstallXanaxAddMessageNoKeyboardV1606();
   if (!rwphPaymentsOnlyTab) setTimeout(rwphRestoreResultsLoadingPanelAfterRefresh, 450);
+
+  rwphInstallNewsletterHandoffV1660();
 
 })();
