@@ -25,7 +25,7 @@
 
 <p align="center"><strong>Click Download Here to install RWPH or update your existing version.</strong></p>
 
-**Current version:** 1.1.642  
+**Current version:** 1.1.670  
 **Author:** Evil_Panda_420  
 **Game:** [Torn](https://www.torn.com/)
 
