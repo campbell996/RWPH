@@ -2,10 +2,11 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.669
+// @version      1.1.670
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
+// @match        https://torn.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -575,6 +576,12 @@
         flex:0 0 75px!important;padding:0!important;margin:0!important;
         border:0!important;background:transparent!important;box-shadow:none!important;
       }
+      /* v1.1.670 verified native faction action row, no absolute fallback. */
+      .rwph-pda-action-row-v1670{display:flex!important;flex-direction:row!important;align-items:center!important;flex-wrap:wrap!important;gap:3px;overflow:visible!important;max-width:100%!important;}
+      .rwph-pda-action-row-v1670:is(ul,ol,menu,.links-top-wrap,[class*="links-top" i],[class*="linksTop"]){width:max-content!important;max-width:100%!important;flex-shrink:1!important;}
+      .rwph-pda-action-row-v1670>.rwph-pda-launcher-slot-v1670{display:flex!important;align-items:center!important;justify-content:center!important;list-style:none!important;float:none!important;width:75px!important;min-width:75px!important;height:30px!important;flex:0 0 75px!important;padding:0!important;margin:0!important;background:transparent!important;border:0!important;}
+      html body #rw-payout-launcher.rwph-pda-inline-v1670{position:relative!important;inset:auto!important;float:none!important;display:inline-flex!important;visibility:visible!important;opacity:1!important;width:75px!important;min-width:75px!important;max-width:75px!important;height:30px!important;min-height:30px!important;max-height:30px!important;flex:0 0 75px!important;align-self:center!important;margin:0!important;}
+      html body #rw-payout-launcher.rwph-pda-inline-v1670 img{width:100%!important;height:100%!important;object-fit:contain!important;visibility:visible!important;opacity:1!important;}
       #rw-payout-launcher.rwph-sidebar-launcher.rwph-mobile-page-anchored-launcher{
         position:absolute!important;
         left:var(--rwph-pda-anchor-left,8px)!important;
@@ -2156,21 +2163,100 @@
     }
   }
 
+  // v1.1.670: Mount inside the actual faction action row, not an absolute
+  // page coordinate, a global menu link, or a cached pre-render anchor.
+  function rwphPdaHeaderActionV1670(el) {
+    const bits = [el, ...el.querySelectorAll('[title],[aria-label],[data-title],[data-action],[data-tooltip],[data-original-title],svg,use')].slice(0,12);
+    const hay = bits.map(n => [n.textContent, n.getAttribute('title'), n.getAttribute('aria-label'), n.getAttribute('data-title'), n.getAttribute('data-action'), n.getAttribute('data-tooltip'), n.getAttribute('data-original-title'), n.getAttribute('href'), n.getAttribute('xlink:href'), n.getAttribute('class'), n.id].filter(Boolean).join(' ')).join(' ').toLowerCase().replace(/[_-]+/g,' ');
+    if (/\bleave\s*(?:the\s*)?faction\b|leavefaction|faction\s+leave|[?&](?:step|action)=leave\b/.test(hay)) return 'leave';
+    if (/\b(?:faction\s*)?warfare\b|factionwarfare|\bfaction\s+war\b|[?&](?:step|action)=war(?:fare)?\b|#\/war(?:\/|$)|\/war\.php\b/.test(hay)) return 'warfare';
+    if (/\bforums?\b|forums\.php|factionforum/.test(hay)) return 'forum';
+    return '';
+  }
+
+  function rwphFindPdaFactionActionRowV1670() {
+    const headerSelector = '.content-title,.links-top-wrap,[class*="links-top" i],[class*="linksTop"],[class*="factionHeader" i],[class*="faction-header" i],[class*="factionTitle" i],[class*="faction-title" i],header,[role="toolbar"]';
+    const excluded = '#rw-payout-helper,#rw-pay-all-panel,#rw-payout-launcher,#rwph-sidebar-workspace,.rwph-floating-panel,#sidebarroot,#sidebar,#sidebarWrapper,[role="dialog"],[role="menu"]';
+    const root = document.querySelector('#mainContainer') || document.body;
+    if (!root) return null;
+    const rows = new Map();
+    for (const el of root.querySelectorAll('a,button,[role="button"],[onclick],[tabindex], [title], [aria-label], [data-title], [data-action], [data-tooltip], [data-original-title]')) {
+      if (el.closest(excluded)) continue;
+      const action = rwphPdaHeaderActionV1670(el);
+      if (!action) continue;
+      const control = el.closest('a,button,[role="button"],[onclick],[tabindex]') || el;
+      if (!rwphIsElementVisible(control) || control.closest(excluded)) continue;
+      const cr=control.getBoundingClientRect();
+      if(cr.width<12 || cr.height<10 || cr.width>400 || cr.height>100) continue;
+      // Walk from the interactive element to its compact sibling group. A
+      // nested SVG/span is never itself used as an insertion parent.
+      for(let row=control.parentElement,depth=0;row && row!==root && row!==document.body && depth<7;row=row.parentElement,depth++){
+        if(row.matches('a,button,[role="button"],form') || row.closest(excluded)) continue;
+        const rr=row.getBoundingClientRect();
+        if(rr.width<20 || rr.height<10 || rr.height>160 || row.children.length>18) continue;
+        let branch=control;
+        while(branch.parentElement && branch.parentElement!==row) branch=branch.parentElement;
+        if(branch.parentElement!==row) continue;
+        let item=rows.get(row);
+        if(!item){item={row,rr,actions:new Map(),header:!!row.closest(headerSelector)};rows.set(row,item);}
+        if(!item.actions.has(action))item.actions.set(action,{branch,control,cr});
+      }
+    }
+    const matches=[];
+    for(const item of rows.values()){
+      const a=item.actions, values=[...a.values()];
+      if(new Set(values.map(v=>v.branch)).size!==values.length)continue;
+      // Prefer all three native actions. Permit a partially rendered named
+      // header (warfare only), but never a generic lone forum or menu link.
+      if(!(a.size>=2 && (a.has('warfare')||a.has('leave'))) && !(item.header && a.has('warfare')))continue;
+      if(a.size===1 && !item.row.matches(headerSelector) && !item.row.parentElement?.matches(headerSelector))continue;
+      if(item.row.matches('header') && item.row.querySelector('h1,h2') && a.size<2)continue;
+      const y=values.map(v=>v.cr.top+v.cr.height/2);
+      if(Math.max(...y)-Math.min(...y)>48)continue;
+      const target=a.get('warfare')||a.get('forum')||a.get('leave');
+      matches.push({...item,target,score:a.size*100+(item.header?20:0)});
+    }
+    matches.sort((a,b)=>b.score-a.score || a.rr.height-b.rr.height || a.rr.width*a.rr.height-b.rr.width*b.rr.height || a.rr.top-b.rr.top);
+    return matches[0]||null;
+  }
+
+  function rwphPdaClearHeaderMountV1670(btn) {
+    const holder=btn?.closest('.rwph-pda-launcher-slot-v1670');
+    const row=holder?.parentElement || btn?.parentElement;
+    if(holder){btn.remove();holder.remove();}
+    if(row?.classList.contains('rwph-pda-action-row-v1670'))row.classList.remove('rwph-pda-action-row-v1670');
+  }
+
+  function rwphMountPdaFactionActionRowV1670(btn) {
+    const found=rwphFindPdaFactionActionRowV1670();
+    if(!found){rwphPdaClearHeaderMountV1670(btn);btn.remove();return false;}
+    const {row,target}=found;
+    let holder=btn.closest('.rwph-pda-launcher-slot-v1670');
+    const currentRow=holder?.parentElement || btn.parentElement;
+    const list=/^(UL|OL|MENU)$/.test(row.tagName);
+    if(currentRow!==row || (!!holder)!==list){rwphPdaClearHeaderMountV1670(btn);holder=null;}
+    if(list && !holder){holder=document.createElement('li');holder.className='rwph-pda-launcher-slot-v1670';holder.appendChild(btn);}
+    const node=holder||btn;
+    for(const c of ['rwph-sidebar-launcher','rwph-mobile-faction-war-header-locked','rwph-pda-inline-v1670'])if(!btn.classList.contains(c))btn.classList.add(c);
+    if(btn.classList.contains('rwph-mobile-page-anchored-launcher'))btn.classList.remove('rwph-mobile-page-anchored-launcher');
+    btn.style.removeProperty('--rwph-pda-anchor-left');btn.style.removeProperty('--rwph-pda-anchor-top');
+    const pageKey=rwphCurrentPageKey();
+    if(btn.dataset.rwphAnchorPageKey!==pageKey)btn.dataset.rwphAnchorPageKey=pageKey;
+    if(btn.dataset.rwphLockedFactionHeader!=='1')btn.dataset.rwphLockedFactionHeader='1';
+    if(!row.classList.contains('rwph-pda-action-row-v1670'))row.classList.add('rwph-pda-action-row-v1670');
+    if(node.parentElement!==row || node.nextElementSibling!==target.branch)row.insertBefore(node,target.branch);
+    return true;
+  }
+
   function rwphMountLauncherInSidebarV1608(btn) {
     if (!btn || !rwphShouldShowLauncherOnThisPage()) return false;
-    if (rwphIsMobileOrPdaView()) {
-      // v1.1.607 original positioning, deliberately not the 1.1.609 menu mount.
-      if (btn.isConnected && btn.dataset.rwphAnchorPageKey === rwphCurrentPageKey()
-          && btn.classList.contains('rwph-mobile-faction-war-header-locked')) return true;
-      const warfare = rwphFindFactionWarfareTarget();
-      if (warfare && rwphMountPdaLauncherPageAnchored(btn,warfare)) return true;
-      return rwphMountLauncherMobileFallback(btn);
-    }
+    if (rwphIsMobileOrPdaView()) return rwphMountPdaFactionActionRowV1670(btn);
+    rwphPdaClearHeaderMountV1670(btn);
     const sidebar = rwphFindTornSidebarV1608();
     const bsp = sidebar ? rwphFindBspSidebarAnchorV1608(sidebar) : null;
     const point = bsp || rwphFindSidebarInsertionPointV1608(sidebar);
     if (!point) { if (btn.isConnected) btn.remove(); return false; }
-    btn.className = 'rwph-sidebar-launcher';
+    if(btn.className !== 'rwph-sidebar-launcher')btn.className = 'rwph-sidebar-launcher';
     btn.removeAttribute('data-rwph-anchor-page-key');
     btn.removeAttribute('data-rwph-locked-faction-header');
     const wantedNext = point.before || (point.after ? point.after.nextSibling : point.parent.firstChild);
@@ -2182,7 +2268,8 @@
   }
 
   function removeLauncherButton() {
-    document.getElementById("rw-payout-launcher")?.remove();
+    const btn=document.getElementById("rw-payout-launcher");
+    rwphPdaClearHeaderMountV1670(btn);btn?.remove();
   }
 
   function syncLauncherButtonVisibility() {
@@ -2205,11 +2292,28 @@
     if (window.__rwphLauncherNavObserverInstalled) return;
     window.__rwphLauncherNavObserverInstalled = true;
     try {
-      const obs = new MutationObserver(() => {
-        rwphScheduleLauncherSync();
+      const headerHints='.content-title,[class*="links-top" i],[class*="linksTop"],[class*="factionHeader" i],[class*="faction-header" i],[class*="factionTitle" i],[class*="faction-title" i],header,[role="toolbar"]';
+      const obs = new MutationObserver(records => {
+        const btn=document.getElementById('rw-payout-launcher');
+        if(!rwphShouldShowLauncherOnThisPage()){if(btn)rwphScheduleLauncherSync();return;}
+        if(!rwphIsMobileOrPdaView()){if(records.some(r=>r.type==='childList'))rwphScheduleLauncherSync();return;}
+        const row=btn?.closest('.rwph-pda-action-row-v1670');
+        // A missing launcher may mean the native header was just replaced.
+        // Once mounted, ignore unrelated chat/member list/class churn.
+        if(!row){if(records.some(r=>r.type==='childList' || r.target.closest?.(headerHints)))rwphScheduleLauncherSync();return;}
+        if(records.some(r=>{
+          const el=r.target.nodeType===1?r.target:r.target.parentElement;
+          if(!el || el===btn || btn.contains(el))return false;
+          if(row.contains(el) || (r.type==='attributes' && el.contains(row)))return true;
+          return r.type==='childList' && [...r.addedNodes].some(n=>n.nodeType===1 && (n.matches(headerHints)||n.querySelector(headerHints)));
+        }))rwphScheduleLauncherSync();
       });
-      obs.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      obs.observe(document.documentElement || document.body, { childList: true, subtree: true, attributes:true, attributeFilter:['class','hidden','aria-hidden','title','aria-label','href','style','data-tooltip','data-original-title'] });
       window.addEventListener("resize", rwphScheduleLauncherSync, { passive: true });
+      window.addEventListener("pageshow", rwphScheduleLauncherSync);
+      window.addEventListener("hashchange", rwphScheduleLauncherSync);
+      document.addEventListener("flutterInAppWebViewPlatformReady", rwphScheduleLauncherSync);
+      try { window.__PDA_platformReadyPromise?.then?.(rwphScheduleLauncherSync,()=>{}); } catch(_){}
       [250, 750, 1500, 3000, 6000, 10000].forEach((delay) => setTimeout(rwphScheduleLauncherSync, delay));
     } catch (_) {}
   }
@@ -2226,14 +2330,16 @@
   }
 
   function rwphSidebarLauncherHtmlV1608() {
-    return `<img class="rwph-dynamic-logo-icon rwph-sidebar-launcher-logo" src="${rwphCurrentLogoIconUri()}" alt="" aria-hidden="true" draggable="false" />`;
+    let image=RWPH_LOGO_PRESETS.logo01.image;
+    try { image=rwphCurrentLogoIconUri()||image; } catch(_){}
+    return `<img class="rwph-dynamic-logo-icon rwph-sidebar-launcher-logo" src="${image}" alt="" aria-hidden="true" draggable="false" />`;
   }
 
   function setLauncherOpenState(isOpen) {
     const btn = document.getElementById("rw-payout-launcher");
     if (!btn) return;
     if (!btn.classList.contains("rwph-sidebar-launcher") || !btn.querySelector(".rwph-sidebar-launcher-logo")) {
-      btn.className = "rwph-sidebar-launcher";
+      btn.classList.add("rwph-sidebar-launcher");
       btn.innerHTML = rwphSidebarLauncherHtmlV1608();
     }
     btn.dataset.rwphOpen = isOpen ? "1" : "0";
@@ -2263,7 +2369,7 @@
 
   function cycleLauncherCorner() {
     const status = document.getElementById("rw-status") || document.getElementById("rw-paywall-status");
-    rwphToastPanelInfo(status, "RWPH launches from the Torn Information sidebar on PC and the original page-anchored faction header on phone/PDA. PC uses a #333333 border/background; phone/PDA has no border.", "info", "RWPH Panel");
+    rwphToastPanelInfo(status, "RWPH launches from the Torn Information sidebar on PC and the inline faction action header on phone/PDA. PC uses a #333333 border/background; phone/PDA has no border.", "info", "RWPH Panel");
   }
 
   function rwphSafeJsonGet(key, fallback = {}) {
