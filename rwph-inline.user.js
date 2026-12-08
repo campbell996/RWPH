@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper — Inline UI
 // @namespace    RankedWarPayoutHelper.InlineUI
 // @author       Evil_Panda_420
-// @version      1.1.671
+// @version      1.1.673
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -194,6 +194,107 @@
     }
     return best;
   }
+  // v1.1.672: move the existing workspace (not a cloned wizard) above the native Xanax item.
+  // v1.1.673: support both Torn inventory list rows and compact image tiles.
+  const RWPH_XANAX_LIST_V1673='ul.items-cont,ul.itemsList';
+  function rwphInlineInventoryRowsV1673(){
+    const root=rwphInline649Root();
+    return Array.from(root.querySelectorAll('ul.items-cont > li[data-item],ul.itemsList > li[data-item]')).filter(el=>!el.closest('#rwph-inline-slot'));
+  }
+  function rwphInlineXanaxRowV1672(){
+    const rows=rwphInlineInventoryRowsV1673().filter(el=>el.dataset.item==='206'&&rwphSendHelperVisible(el));
+    return rows.length===1?rows[0]:null;
+  }
+  function rwphInlineXanaxCompactV1673(row){
+    if(!row?.parentElement)return false;
+    const w=row.parentElement.getBoundingClientRect().width;
+    const header=row.querySelector(':scope > .title-wrap');
+    const widths=[row,header].filter(rwphSendHelperVisible).map(el=>el.getBoundingClientRect().width);
+    return w>0&&widths.some(width=>width>0&&width<w*.7);
+  }
+  function rwphInlineXanaxScopesV1673(row,includeHidden=false){
+    if(!row)return [];
+    const scopes=[row];
+    // Accept a separate native detail panel only if the exact Xanax tile controls it.
+    const owner=row.closest('#drugs-items,#category-wrap,.main-items-cont-wrap,.items-wrap')||row.parentElement;
+    const headers=Array.from(row.querySelectorAll(':scope > .title-wrap[aria-controls],:scope > [role="button"][aria-controls],:scope > button[aria-controls]'));
+    if(row.hasAttribute('aria-controls'))headers.push(row);
+    for(const header of headers){
+      const id=String(header.getAttribute('aria-controls')||'').trim();
+      if(!id||/\s/.test(id))continue;
+      const panel=document.getElementById(id);
+      if(!panel||row.contains(panel)||panel.contains(row)||!owner.contains(panel)||panel.closest('#rwph-inline-slot')||(!includeHidden&&!rwphSendHelperVisible(panel)))continue;
+      const other=panel.closest('li[data-item]');
+      if(other&&other!==row&&other.dataset.item!=='206')continue;
+      if(panel.querySelector('li[data-item]:not([data-item="206"])'))continue;
+      if(!scopes.includes(panel))scopes.push(panel);
+    }
+    return scopes;
+  }
+  function rwphInlineXanaxControlsV1673(row,selector){
+    return [...new Set(rwphInlineXanaxScopesV1673(row).flatMap(scope=>[...(scope.matches(selector)?[scope]:[]),...scope.querySelectorAll(selector)]))].filter(el=>rwphSendHelperVisible(el)&&!el.closest('#rwph-inline-slot'));
+  }
+  function rwphInlineXanaxSendV1673(row){
+    return rwphInlineXanaxControlsV1673(row,'li[data-action="send"] button.option-send,button.option-send[aria-label="Send Xanax" i]');
+  }
+  function rwphInlineXanaxOpenTargetV1673(row){
+    const usable=el=>!!el&&rwphSendHelperVisible(el)&&!el.disabled&&el.getAttribute('aria-disabled')!=='true'&&!el.closest('li[data-action],.send-act,#rwph-inline-slot');
+    const accordion=row.querySelector(':scope > .cont-wrap.ui-accordion-content,:scope > .cont-wrap[role="tabpanel"]');
+    const header=row.querySelector(':scope > .title-wrap');
+    if(usable(header)&&header.getAttribute('aria-expanded')==='false')return header;
+    if(accordion&&!rwphSendHelperVisible(accordion)&&usable(header)&&header.getAttribute('aria-expanded')!=='true'&&header.matches('.ui-accordion-header,[role="tab"],[aria-expanded]'))return header;
+    if(!rwphInlineXanaxCompactV1673(row))return null;
+    // The compact header may be only an image and quantity, without accordion classes.
+    if(usable(header)&&header.getAttribute('aria-expanded')!=='true')return header;
+    const expanded=Array.from(row.querySelectorAll(':scope > [aria-expanded="true"]')).some(rwphSendHelperVisible);
+    if(expanded||row.getAttribute('aria-expanded')==='true'||(accordion&&rwphSendHelperVisible(accordion)))return null;
+    const toggle=Array.from(row.querySelectorAll(':scope > [role="button"][aria-expanded="false"],:scope > button[aria-expanded="false"],:scope > .img-wrap,:scope > .image-wrap,:scope > .item-image,:scope > .item-wrap')).filter(usable);
+    if(toggle.length===1)return toggle[0];
+    // Exact native item identity plus visible Xanax image, never a generic action icon.
+    const images=Array.from(row.querySelectorAll('img[alt="Xanax" i],img[src*="/images/items/206/"]')).filter(usable);
+    return images.length===1?images[0]:null;
+  }
+  function rwphInlineXanaxAnchorV1672(row){
+    if(!row||!row.parentElement?.matches(RWPH_XANAX_LIST_V1673))return null;
+    const accordion=row.querySelector(':scope > .cont-wrap.ui-accordion-content,:scope > .cont-wrap[role="tabpanel"]');
+    const send=rwphInlineXanaxSendV1673(row).length>0||rwphInlineXanaxControlsV1673(row,'.send-act').length>0;
+    // Keep the original position while a compact tile has no visible native actions.
+    if(!send&&(rwphInlineXanaxCompactV1673(row)||(accordion&&!rwphSendHelperVisible(accordion))))return null;
+    return row;
+  }
+  function rwphInlineXanaxWatchV1672(row){
+    // Only watch native inventory ancestors and the row's own visibility controls.
+    // The existing child-list observer handles React replacement and loading.
+    const scope=rwphInline649Root();
+    const targets=new Set();
+    for(const start of [row||rwphInlineInventoryRowsV1673().find(el=>el.dataset.item==='206'),document.querySelector('#drugs-items'),document.querySelector('li[data-type="Drug"]')]){
+      for(let el=start;el&&el!==document.body;el=el.parentElement){targets.add(el);if(el===scope)break;}
+    }
+    if(row){for(const scope of rwphInlineXanaxScopesV1673(row,true)){targets.add(scope);scope.querySelectorAll('.cont-wrap,.title-wrap,.img-wrap,.image-wrap,.item-wrap,.send-act,[aria-controls],li[data-action="send"],button.option-send').forEach(el=>targets.add(el));}}
+    const old=rwphInline649.xanaxWatchTargets;
+    if(old&&old.size===targets.size&&Array.from(targets).every(el=>old.has(el)))return;
+    rwphInline649.xanaxWatch?.disconnect();
+    rwphInline649.xanaxWatchTargets=targets;
+    if(!targets.size)return;
+    if(!rwphInline649.xanaxWatch)rwphInline649.xanaxWatch=new MutationObserver(()=>{
+      if(rwphInline649.active?.id==='rwph-xanax-send-status')rwphInline649Sync();
+    });
+    for(const el of targets)rwphInline649.xanaxWatch.observe(el,{attributes:true,attributeFilter:['class','style','hidden','aria-expanded','aria-hidden','aria-selected']});
+  }
+  function rwphInlineXanaxClearV1672(){
+    rwphInline649.xanaxWatch?.disconnect();rwphInline649.xanaxWatchTargets=null;
+    rwphInline649.xanaxHost?.remove();
+    rwphInline649.xanaxHost=null;
+  }
+  function rwphInlineXanaxPlaceV1672(host,row){
+    let wrapper=rwphInline649.xanaxHost;
+    if(!wrapper){wrapper=document.createElement('li');wrapper.className='rwph-inline-xanax-position-v1672';rwphInline649.xanaxHost=wrapper;}
+    if(host.parentNode!==wrapper)wrapper.appendChild(host);
+    if(wrapper.parentNode!==row.parentNode || wrapper.nextElementSibling!==row)row.parentNode.insertBefore(wrapper,row);
+    delete host.dataset.rwphItemsWaiting;
+    rwphInline649.anchor=row;rwphInline649.mode='items';
+    return host;
+  }
   function rwphInline649Where(panel){
     if(panel?.id==='rwph-xanax-send-status')return 'items';
     if(panel?.id==='rw-pay-all-panel')return 'controls';
@@ -211,6 +312,10 @@
     if (/\/item\.php$/i.test(location.pathname) || mode==='items') {
       host.dataset.rwphInlineMode='items';
       delete host.dataset.rwphItemsOverlay;
+      const row=mode==='items'?rwphInlineXanaxRowV1672():null;
+      rwphInlineXanaxWatchV1672(row);
+      const xanax=rwphInlineXanaxAnchorV1672(row);
+      if(xanax)return rwphInlineXanaxPlaceV1672(host,xanax);
       const cached=rwphInline649.anchor;
       if(host.isConnected && rwphInline649.mode==='items' && cached?.isConnected && host.nextElementSibling===cached && cached.getBoundingClientRect().width>0 && cached.getBoundingClientRect().height>0){
         delete host.dataset.rwphItemsWaiting;return host;
@@ -227,8 +332,10 @@
         if(host.parentNode!==document.body)document.body.appendChild(host);
         rwphInline649.anchor=null;
       }
+      if(rwphInline649.xanaxHost){rwphInline649.xanaxHost.remove();rwphInline649.xanaxHost=null;}
       rwphInline649.mode='items';return host;
     }
+    rwphInlineXanaxClearV1672();
     delete host.dataset.rwphItemsWaiting;
     delete host.dataset.rwphItemsOverlay;
 
@@ -449,7 +556,7 @@
   function rwphInline649Sync(){
     const active=rwphInline649.active;
     if(rwphInline658HelpState.button && !rwphInline658HelpState.button.isConnected)rwphInline658CloseHelp();
-    if(!active || !document.body)return;
+    if(!active || !document.body){if(rwphInline649.xanaxHost||rwphInline649.xanaxWatchTargets)rwphInlineXanaxClearV1672();return;}
     const slot=rwphInline649Slot(rwphInline649Where(active));
     if(!slot)return;
     if(active.parentNode!==slot){slot.appendChild(active);rwphInline649StylePanel(active);}
@@ -464,6 +571,9 @@
       st.textContent=`
         html.rwph-inline-edition-649 body > :is(#rw-payout-helper,#rwph-sidebar-workspace,#rwph-results-panel,#rwph-results-loading-panel,#rw-pay-all-panel,#rwph-xanax-send-status,.rwph-floating-panel){visibility:hidden!important;opacity:0!important;}
         #rwph-inline-slot{position:relative!important;display:block;clear:both;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:5px 0 12px!important;float:none!important;flex:1 1 100%!important;grid-column:1/-1;}
+        :is(ul.items-cont,ul.itemsList) > li.rwph-inline-xanax-position-v1672{display:block!important;position:relative!important;float:none!important;clear:both!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:0!important;border:0!important;overflow:visible!important;background:none!important;flex:0 0 100%!important;grid-column:1/-1!important;list-style:none!important;}
+        :is(ul.items-cont,ul.itemsList) > li.rwph-inline-xanax-position-v1672::before,:is(ul.items-cont,ul.itemsList) > li.rwph-inline-xanax-position-v1672::after{display:none!important;content:none!important;}
+        :is(ul.items-cont,ul.itemsList) > li.rwph-inline-xanax-position-v1672:empty{display:none!important;}
         #rwph-inline-slot>.rwph-inline-pane-649{position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;inset:auto!important;float:none!important;transform:none!important;margin:0!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;box-sizing:border-box!important;overflow:visible!important;visibility:visible!important;opacity:1!important;z-index:2!important;}
         #rwph-inline-slot>.rwph-inline-pane-649[data-rwph-inline-inactive="1"],#rwph-inline-slot>.rwph-inline-pane-649[hidden]{display:none!important;}
         #rwph-inline-slot #rwph-results-panel,#rwph-inline-slot #rwph-results-loading-panel,#rwph-inline-slot #rw-pay-all-panel,#rwph-inline-slot #rwph-xanax-send-status{display:flex;flex-direction:column;align-items:stretch;}
@@ -12594,20 +12704,44 @@
 
   // v1.1.662: native item-page selectors verified against FF Scouter V2 OD Insurance
   // (Greasy Fork 535292). Independent implementation; only one native action per user click.
+  function rwphLicenceMissingXanaxV1672(){
+    const root=rwphInline649Root();
+    const filtered=Array.from(root.querySelectorAll('input[type="search"],input[placeholder*="search" i]')).some(el=>!el.closest('#rwph-inline-slot')&&rwphSendHelperVisible(el)&&String(el.value||'').trim());
+    if(filtered)return 'Clear the Torn item search, then check for Xanax again.';
+    // A hidden or duplicate Xanax row is not evidence that the player owns none.
+    if(rwphInlineInventoryRowsV1673().some(el=>el.dataset.item==='206'))return '';
+    const tab=document.querySelector('li[data-type="Drug"]');
+    const drugs=document.querySelector('#drugs-items');
+    const missing='No Xanax found in your items. You need Xanax to purchase or extend this licence.';
+    if(drugs&&(drugs.matches('[aria-busy="true"]')||Array.from(drugs.querySelectorAll('[aria-busy="true"],.ajax-loading,.loading,.loader,.spinner')).some(rwphSendHelperVisible)))return '';
+    if(tab?.matches('.no-items')&&rwphSendHelperVisible(tab))return missing;
+    const lists=Array.from(drugs?.matches(RWPH_XANAX_LIST_V1673)?[drugs]:(drugs?.querySelectorAll(RWPH_XANAX_LIST_V1673)||[])).filter(rwphSendHelperVisible);
+    // The native category may not have an ID in some layouts; require a selected Drugs heading.
+    if(!lists.length){
+      const heading=Array.from(root.querySelectorAll('h1,h2,h3,h4,h5,[role="heading"],[class*="title" i]')).find(el=>!el.closest('#rwph-inline-slot')&&rwphSendHelperVisible(el)&&/^your items\s*[-–—:]\s*drugs$/i.test(String(el.textContent||'').trim()));
+      if(heading)lists.push(...Array.from(root.querySelectorAll(RWPH_XANAX_LIST_V1673)).filter(rwphSendHelperVisible));
+    }
+    if(lists.length===1&&lists[0].querySelector(':scope > li[data-item]:not([data-item="206"])'))return missing;
+    if(drugs&&rwphSendHelperVisible(drugs)&&/^(?:you (?:have|own) no (?:items|drugs)(?: in this category)?|no (?:items|drugs)(?: found| in this category)?)[.!]?$/i.test(String(drugs.textContent||'').trim()))return missing;
+    return '';
+  }
   function rwphLicenceNativeSituationV1662(state, action) {
     const out=(target=null, phase='', reason='')=>({target,phase,reason});
     const shown=el=>!!el?.isConnected && rwphSendHelperVisible(el) && !el.closest('#rwph-xanax-send-status,#rwph-inline-slot') && !el.disabled && el.getAttribute('aria-disabled')!=='true';
     const one=(scope,sel)=>{const all=Array.from(scope?.querySelectorAll(sel)||[]).filter(shown);return all.length===1?all[0]:null;};
-    const row=one(document,'ul.items-cont > li[data-item="206"][data-rowkey],ul.items-cont > li[data-item="206"]');
-    if(Array.from(document.querySelectorAll('ul.items-cont > li:not([data-item="206"]) .send-act')).some(shown))return out(null,'','Close the other item\u2019s send form first.');
+    const row=rwphInlineXanaxRowV1672();
+    if(rwphInlineInventoryRowsV1673().some(el=>el.dataset.item!=='206'&&Array.from(el.querySelectorAll('.send-act')).some(shown)))return out(null,'','Close the other item\u2019s send form first.');
     if(!row){
       const tab=document.querySelector('li[data-type="Drug"]');
+      if(action==='open-send'){const missing=rwphLicenceMissingXanaxV1672();if(missing)return out(null,'',missing);}
       if(action==='open-send' && tab && !tab.matches('.ui-state-disabled,.no-items') && !shown(document.querySelector('#drugs-items'))){
         const link=one(tab,'a.drugs-category-icon');if(link)return out(link,'drugs');
       }
       return out(null,'','Open Drugs and locate your Xanax row first.');
     }
-    const panel=one(row,'.send-act');
+    const panels=rwphInlineXanaxControlsV1673(row,'.send-act').filter(shown);
+    if(panels.length>1)return out(null,'','More than one Xanax send form is open. Close the extra form first.');
+    const panel=panels.length===1?panels[0]:null;
     const form=one(panel,'form:not([data-confirm="1"])');
     const confirm=one(panel,'form[data-confirm="1"]');
     const number=v=>/^\d[\d,]*$/.test(String(v??'').trim())?Number(String(v).replace(/,/g,'')):NaN;
@@ -12616,13 +12750,18 @@
     if(action==='open-send'){
       if(form&&!confirm)return out(null,'ready');
       if(panel)return out(null,'','Close the existing Xanax confirmation or result first.');
-      const count=row.querySelector('.item-amount');
-      if(count&&Number.isFinite(number(count.textContent))&&number(count.textContent)<expected)return out(null,'','Not enough Xanax for the selected licence.');
-      const direct=one(row,'li[data-action="send"] button.option-send');
-      if(direct)return out(direct,'open-send');
-      const accordion=row.querySelector(':scope > .cont-wrap.ui-accordion-content');
-      if(accordion&&!shown(accordion))return out(one(row,':scope > .title-wrap.ui-accordion-header'),'row','Open the Xanax row first.');
-      return out(one(row,'li[data-action="send"] button.option-send'),'open-send','The Xanax send icon is unavailable.');
+      const parseQty=v=>number(String(v??'').trim().replace(/^[x×]\s*/i,''));
+      const qtyEls=Array.from(row.querySelectorAll('.item-amount,.b-item-amount,.item-qty')).filter(el=>!el.closest('.send-act'));
+      const displayed=qtyEls.filter(rwphSendHelperVisible);
+      const counts=(displayed.length?displayed:qtyEls).map(el=>parseQty(el.textContent)).filter(Number.isFinite);
+      if(!counts.length){for(const attr of ['data-qty','data-amount']){const q=parseQty(row.getAttribute(attr));if(Number.isFinite(q))counts.push(q);}}
+      if(counts.some(q=>q<expected))return out(null,'','Not enough Xanax for the selected licence.');
+      const direct=rwphInlineXanaxSendV1673(row).filter(shown);
+      if(direct.length===1)return out(direct[0],'open-send');
+      if(direct.length>1)return out(null,'','More than one Xanax send icon is visible. Close the extra item view first.');
+      const opener=rwphInlineXanaxOpenTargetV1673(row);
+      if(shown(opener))return out(opener,'row');
+      return out(null,'','The Xanax send icon is unavailable. Open the Xanax item manually, then try again.');
     }
     if(action==='open-message'){
       if(!form||confirm)return out(null,'','Open the Xanax send form first.');
@@ -12649,9 +12788,9 @@
   }
   function rwphLicenceNativeControlV1661(state,action){return rwphLicenceNativeSituationV1662(state,action).target;}
   function rwphLicenceNativeFormV1662(){
-    const rows=Array.from(document.querySelectorAll('ul.items-cont > li[data-item="206"]')).filter(rwphSendHelperVisible);
-    if(rows.length!==1)return null;
-    const forms=Array.from(rows[0].querySelectorAll('.send-act form:not([data-confirm="1"])')).filter(rwphSendHelperVisible);
+    const row=rwphInlineXanaxRowV1672();
+    if(!row)return null;
+    const forms=rwphInlineXanaxControlsV1673(row,'.send-act form:not([data-confirm="1"])');
     return forms.length===1?forms[0]:null;
   }
   function rwphLicenceSubmissionLockedV1661(state) {
@@ -12734,7 +12873,7 @@
       return `<div class="rwph-xanax-wizard-page" data-rwph-payment-helper-page="${page}">
         <div class="rwph-xanax-wizard-progress">Step ${sending?3:6} of 8 · ${label}</div>
         <div class="rwph-xanax-wizard-card"><div class="rwph-xanax-wizard-heading">${label}</div>
-        <div class="rwph-xanax-wizard-copy">${sending?'If Drugs or the narrow Xanax row is closed, the button opens it first. Press again to open Send this item.':'Open the message field in the Xanax send form.'} Press the action button to open the matching Torn control and continue automatically when ready. If it cannot be found, open it manually, then press the action button again.</div></div>
+        <div class="rwph-xanax-wizard-copy">${sending?'If Drugs or the Xanax row / compact tile is closed, the button opens it first. Press again to open Send this item.':'Open the message field in the Xanax send form.'} Press the action button to open the matching Torn control and continue automatically when ready. If it cannot be found, open it manually, then press the action button again.</div></div>
         ${actionNav(page,label)}</div>`;
     }
 
@@ -13116,7 +13255,24 @@
         if(action==='send')state.sendRequested=true;
         if(native)native.click(); // one native click; never chain another action
         if(situation.phase==='drugs'||situation.phase==='row'){
-          notify(situation.phase==='drugs'?'Drugs opened. Press Open Xanax again when the list loads.':'Xanax row opened. Press Open Xanax again to open its send form.','info','RWPH Licence Payment Wizard');return;
+          rwphInline649Sync();
+          notify(situation.phase==='drugs'?'Drugs opened. Press Open Xanax again when the list loads.':'Xanax row opened. Press Open Xanax again to open its send form.','info','RWPH Licence Payment Wizard');
+          if(situation.phase==='drugs'&&!state.setupPreview){
+            // Wait for evidence of a loaded list; never perform a second native click.
+            target.disabled=true;
+            try{
+              for(let n=0;n<30;n++){
+                if(!box.isConnected||box.__rwphPaymentWizardState!==state||state.page!==action||!target.isConnected)return;
+                if(rwphInlineXanaxRowV1672())return;
+                const missing=rwphLicenceMissingXanaxV1672();
+                if(missing){notify(missing,'warning','RWPH Licence Payment Wizard');return;}
+                await rwphSendHelperSleep(100);
+              }
+              if(box.isConnected&&box.__rwphPaymentWizardState===state&&state.page===action&&target.isConnected)
+                notify('Xanax could not be found. Check that Drugs has finished loading and your item search is clear, then try again.','warning','RWPH Licence Payment Wizard');
+            }finally{if(target.isConnected)target.disabled=false;}
+          }
+          return;
         }
         if(action==='open-send'||action==='open-message'){
           if(!state.setupPreview&&situation.phase!=='ready'){
