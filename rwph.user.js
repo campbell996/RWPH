@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.665
+// @version      1.1.666
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -11195,9 +11195,27 @@
     const fallback=Array.from(root.querySelectorAll('input[type="radio"]')).filter(el=>Array.from(el.labels||[]).some(l=>rwphBalanceLabelV1664(l).includes(label)));
     return fallback.length===1?fallback[0]:null;
   }
+  // v1.1.666: reject contradictions between native DOM state and any exposed
+  // controlled input props or native form mode. Never mutate React internals.
   function rwphBalanceNativeModeV1665(root=rwphBalanceRootV1664()) {
     const add=rwphBalanceRadioV1665(root,'add'),give=rwphBalanceRadioV1665(root,'give');
-    return !!(add&&give&&add!==give&&!add.disabled&&add.checked&&!give.checked);
+    if(!(add&&give&&add!==give&&!add.disabled&&add.checked&&!give.checked))return false;
+    for(const radio of [add,give]) {
+      try {
+        const key=Object.keys(radio).find(k=>k.startsWith('__reactProps$'));
+        const props=key?radio[key]:null;
+        if(typeof props?.checked==='boolean'&&props.checked!==radio.checked)return false;
+      }catch(_){}
+    }
+    const form=rwphBalanceFormV1664(root);
+    if(form){
+      const modeFields=form.querySelectorAll('input[type="hidden"][name="option"],input[type="hidden"][name="action"],input[type="hidden"][name="mode"],select[name="option"],select[name="action"],select[name="mode"]');
+      for(const field of modeFields){
+        const mode=String(field.value||'').toLowerCase().replace(/[^a-z]/g,'');
+        if(['givemoney','give','sendmoney','transfermoney'].includes(mode))return false;
+      }
+    }
+    return true;
   }
   function rwphBalanceSubmitLabelV1665(el) {
     // An aria-label/title can be stale; the displayed action must agree.
@@ -11221,9 +11239,16 @@
   async function rwphSelectBalanceModeV1664() {
     const root=rwphBalanceRootV1664(),add=rwphBalanceRadioV1665(root,'add');
     if(!root||!add||add.disabled||!rwphBalanceRadioV1665(root,'give'))return false;
-    // Native radio click fires its real input/change event (also for CSS-hidden radios).
-    // Never assign checked or change the visible label ourselves.
-    if(!add.checked)add.click();
+    // Torn may attach its real mode handler to the visible label instead of the
+    // hidden input. Use the user-facing label first, even if the DOM radio
+    // already looks checked but the native application state disagrees.
+    if(!rwphBalanceModeSelectedV1664()) {
+      const labels=Array.from(add.labels||[]).filter(l=>root.contains(l)&&rwphSendHelperVisible(l)&&rwphBalanceLabelV1664(l).includes('add to balance'));
+      if(labels.length===1)labels[0].click();
+      else if(labels.length===0&&!add.checked)add.click();
+      // If the app still disagrees, require manual re-selection. No forced
+      // checked attributes, synthetic change events or hidden API calls.
+    }
     let stable=0,lastRoot=null,lastForm=null;
     for(let i=0;i<25;i++){
       const currentRoot=rwphBalanceRootV1664(),currentForm=rwphBalanceFormV1664(currentRoot);
@@ -11263,23 +11288,25 @@
       if(pending.before.get(el)===rwphBalanceLabelV1664(el).join('|'))return false;
       const scope=el.closest('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i],form')||el.parentElement;
       if(!scope)return false;
-      const text=String(scope.textContent||'').replace(/\s+/g,' ').toLowerCase();
-      if(/\bgiv(?:e|ing)\b[^.!?]{0,120}\b(?:money|cash|points|\$)\b|\badd points\b|\b(?:send|transfer)\b[^.!?]{0,120}\b(?:money|cash|points)\b/.test(text))return false;
-      const shownAmounts=Array.from(text.matchAll(/\$\s*([\d,]+)/g)).map(m=>Number(m[1].replace(/,/g,'')));
-      const amountMatch=shownAmounts.includes(rwphPayAllRowAmount(row));
+      const text=String(scope.innerText||'').replace(/\s+/g,' ').trim().toLowerCase();
+      // "Give $... to ..." did not match the old regex. A visible radio or
+      // generic Yes is not evidence of a balance credit. Require explicit
+      // add/credit-to-balance wording in the native confirmation itself.
+      if(/\b(?:give|giving|send|sending|transfer|transferring|withdraw|withdrawing|remove|removing)\b|\bpoints\b/.test(text))return false;
+      const balanceIntent=/\b(?:add(?:ing)?|credit(?:ing)?)\b[^.!?]{0,220}\bbalance\b/.test(text);
+      if(!balanceIntent)return false;
+      const shownAmounts=Array.from(text.matchAll(/\$\s*([\d,]+)(?:\.(\d{1,2}))?/g)).map(m=>Number(m[1].replace(/,/g,''))+(m[2]?Number('0.'+m[2]):0));
+      const amountMatch=shownAmounts.length>0&&shownAmounts.every(n=>n===rwphPayAllRowAmount(row));
       const name=String(row.name||'').toLowerCase();
       const id=String(row.id||'');
       const shownIds=Array.from(text.matchAll(/\[(\d+)\]/g)).map(m=>m[1]);
-      if(shownIds.length&&!shownIds.includes(id))return false;
-      if(shownAmounts.length&&!amountMatch)return false;
-      const memberMatch=!!name&&((' '+text+' ').includes(' '+name+' ')||text.includes(`[${id}]`)||Array.from(scope.querySelectorAll('a[href]')).some(a=>new URL(a.href,location.href).searchParams.get('XID')===id));
+      if(shownIds.some(v=>v!==id))return false;
+      const memberMatch=!!name&&(text.includes(`[${id}]`)||text.split(/[^a-z0-9_-]+/).includes(name)||Array.from(scope.querySelectorAll('a[href]')).some(a=>{try{return new URL(a.href,location.href).searchParams.get('XID')===id;}catch(_){return false;}}));
       const liveForm=rwphBalanceFormV1664(root);
-      // In-form confirmation may simply say Yes; require unchanged verified fields.
-      // Outside that exact form require a matching visible member and dollar amount.
-      const sameForm=liveForm&&liveForm===pending.form&&liveForm.contains(el)&&rwphBalanceValuesV1664(liveForm,row)&&!rwphBalanceControlsV1664(liveForm,['give money']).length;
-      const explicit=rwphBalanceLabelV1664(el).includes('confirm add money');
-      const confirmContext=explicit||/\badd(?:ing)?\b[^.!?]{0,120}\b(?:money|balance)\b/.test(text);
-      return confirmContext&&(sameForm||((explicit||scope.matches('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i]'))&&amountMatch&&memberMatch));
+      const sameForm=liveForm&&liveForm===pending.form&&liveForm.contains(el)&&rwphBalanceValuesV1664(liveForm,row);
+      const dialog=scope.matches('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i]');
+      return amountMatch&&memberMatch&&(sameForm||dialog);
+
     });
     return matches.length===1?matches[0]:null;
   }
@@ -11721,10 +11748,11 @@
     const field = rwphBalanceModeSelectedV1664()?rwphBalanceFormV1664()?.querySelector('input[name="searchAccount"]'):null;
     rwphPayAllLastMemberField = field || null;
     rwphPayAllActiveScope = rwphPayAllFieldScope(field) || null;
-    const filled = rwphSetPayAllFieldValue(field, value);
+    let filled = rwphSetPayAllFieldValue(field, value);
     // Some Torn faction-control forms rebuild the amount input after a member is selected.
     // Keep the active form context tied to the latest selected member before the Amount button runs.
     await new Promise((resolve) => setTimeout(resolve, 120));
+    if(!rwphBalanceModeSelectedV1664())filled=false;
     if (field && rwphSendHelperVisible(field)) {
       rwphPayAllLastMemberField = field;
       rwphPayAllActiveScope = rwphPayAllFieldScope(field) || rwphPayAllActiveScope;
@@ -11746,6 +11774,7 @@
       field = rwphBalanceModeSelectedV1664()?rwphBalanceFormV1664()?.querySelector('input.input-money:not([type="hidden"])'):null;
       filled = rwphSetPayAllFieldValue(field, value);
     }
+    if(filled){await new Promise(resolve=>setTimeout(resolve,120));if(!rwphBalanceModeSelectedV1664())filled=false;}
     if (filled && field) {
       try { field.dataset.rwphLastPayAllAmountAt = String(Date.now()); } catch (_) {}
     }
@@ -11984,7 +12013,7 @@
           return;
         }
         const target=rwphBalanceConfirmTargetV1664(row,state.pending);
-        if(!target)return fail("No matching Torn confirmation is visible. Check the native confirmation, or complete it manually. Do not pay twice.");
+        if(!target)return fail("RWPH blocked confirmation: Torn must explicitly say Add to Balance and show the exact member and amount. Cancel any Give Money or ambiguous prompt. Never confirm a wrong-mode payment.");
         wizardState.balanceBusy=true;
         // Lock before clicking so a second user click cannot submit the same row twice.
         state.paymentStage="submitted";state.pending=null;
