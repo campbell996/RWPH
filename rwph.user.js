@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.664
+// @version      1.1.665
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -1588,7 +1588,19 @@
     window.__rwphPaymentCheckInFlight = true;
     try {
       setPaymentStatus(`Checking automatically for payment code ${pending.code}...`, mode);
-      const result = await apiPost("/api/paywall/check", { userKey });
+      const result = await apiPost("/api/paywall/check", { userKey, code: pending.code });
+      if(result.queueVersion!==1) throw new Error('Update the RWPH backend to v1.1.665 before checking multiple payments.');
+      // A check can finish after a new purchase was started. Never overwrite its state.
+      if(String(getPendingPayment()?.code||'')!==String(pending.code))return false;
+      if(result.token)GM_setValue(PAYWALL_TOKEN_STORAGE_KEY,result.token);
+      if(result.settled?.length){
+        const days=result.settled.reduce((sum,p)=>sum+Number(p.days||0),0);
+        rwphShowToast(`${result.settled.length} payment(s) verified; ${days} licence days credited.`, 'info','RWPH Payment');
+      }
+      if(result.checkedCode!==pending.code)throw new Error('Backend returned a different payment code. No wizard state changed.');
+      if(!result.paid && !result.pending && result.nextPending){
+        savePendingPayment(result.nextPending); startAutoPaymentCheck(userKey,mode);updatePendingPaymentUi();return false;
+      }
 
       if (!result.paid) {
         if (result.wrongPayment) {
@@ -1609,7 +1621,9 @@
 
       clearPendingPayment();
       stopAutoPaymentCheck();
+      if(result.nextPending){savePendingPayment(result.nextPending);startAutoPaymentCheck(userKey,mode);}
       GM_setValue(PAYWALL_TOKEN_STORAGE_KEY, result.token);
+      updatePendingPaymentUi();
 
       const paidWizard=document.getElementById('rwph-xanax-send-status');
       const paidState=paidWizard?.__rwphPaymentWizardState;
@@ -11171,29 +11185,55 @@
     const forms=Array.from(root.querySelectorAll('form')).filter(f=>rwphSendHelperVisible(f)&&f.querySelector('input[name="searchAccount"]')&&f.querySelector('input.input-money:not([type="hidden"])'));
     return forms.length===1?forms[0]:null;
   }
+  // v1.1.665: use the actual native money radio, not a label or CSS selection.
+  function rwphBalanceRadioV1665(root,mode) {
+    if(!root)return null;
+    const selector=mode==='add'?'input[type="radio"]#add-money-to-balance,input[type="radio"][value="addToBalance"]':'input[type="radio"]#give-money,input[type="radio"][value="giveMoney"]';
+    const exact=Array.from(root.querySelectorAll(selector));
+    if(exact.length)return exact.length===1?exact[0]:null;
+    const label=mode==='add'?'add to balance':'give money';
+    const fallback=Array.from(root.querySelectorAll('input[type="radio"]')).filter(el=>Array.from(el.labels||[]).some(l=>rwphBalanceLabelV1664(l).includes(label)));
+    return fallback.length===1?fallback[0]:null;
+  }
+  function rwphBalanceNativeModeV1665(root=rwphBalanceRootV1664()) {
+    const add=rwphBalanceRadioV1665(root,'add'),give=rwphBalanceRadioV1665(root,'give');
+    return !!(add&&give&&add!==give&&!add.disabled&&add.checked&&!give.checked);
+  }
+  function rwphBalanceSubmitLabelV1665(el) {
+    // An aria-label/title can be stale; the displayed action must agree.
+    const text=String(el.matches('input')?el.value:el.textContent||'').trim().replace(/\s+/g,' ').toLowerCase();
+    return text;
+  }
+  function rwphBalanceSubmitControlsV1665(form) {
+    return form?Array.from(form.querySelectorAll('button,input[type="button"],input[type="submit"],a,[role="button"]')).filter(rwphSendHelperVisible):[];
+  }
   function rwphBalanceAddTargetV1664(form=rwphBalanceFormV1664()) {
-    const hits=rwphBalanceControlsV1664(form,['add money']);
-    // A visible Give Money submit means the selected mode is not safely identified.
-    return hits.length===1&&!rwphBalanceControlsV1664(form,['give money']).length?hits[0]:null;
+    if(!rwphBalanceModeSelectedV1664()||form!==rwphBalanceFormV1664())return null;
+    const hits=rwphBalanceSubmitControlsV1665(form).filter(el=>rwphBalanceSubmitLabelV1665(el)==='add money'&&!el.disabled&&el.getAttribute('aria-disabled')!=='true');
+    return hits.length===1?hits[0]:null;
   }
   function rwphBalanceModeSelectedV1664() {
-    const form=rwphBalanceFormV1664();
-    if(!form)return false;
-    // The native submit can be disabled until a recipient/amount is entered.
-    const controls=Array.from(form.querySelectorAll('button,input[type="button"],input[type="submit"],a,[role="button"]')).filter(rwphSendHelperVisible);
-    return controls.filter(el=>rwphBalanceLabelV1664(el).includes('add money')).length===1&&!controls.some(el=>rwphBalanceLabelV1664(el).includes('give money'));
+    const root=rwphBalanceRootV1664(),form=rwphBalanceFormV1664(root);
+    if(!form||!rwphBalanceNativeModeV1665(root))return false;
+    const controls=rwphBalanceSubmitControlsV1665(form);
+    return controls.filter(el=>rwphBalanceSubmitLabelV1665(el)==='add money').length===1&&!controls.some(el=>rwphBalanceSubmitLabelV1665(el)==='give money');
   }
   async function rwphSelectBalanceModeV1664() {
-    const root=rwphBalanceRootV1664();
-    if(!root)return false;
-    const controls=rwphBalanceControlsV1664(root,['add to balance'],'button,a,label,[role="radio"],[role="button"],[role="tab"],input[type="radio"]');
-    const candidates=controls.filter(el=>!controls.some(other=>other!==el&&el.contains(other)));
-    // A label wrapping a radio is the same control, not a second candidate.
-    const unique=Array.from(new Set(candidates.map(el=>el.closest('label')||el)));
-    if(rwphBalanceModeSelectedV1664())return true;
-    if(unique.length!==1)return false;
-    unique[0].click();
-    for(let i=0;i<15;i++){if(rwphBalanceModeSelectedV1664())return true;await new Promise(r=>setTimeout(r,100));}
+    const root=rwphBalanceRootV1664(),add=rwphBalanceRadioV1665(root,'add');
+    if(!root||!add||add.disabled||!rwphBalanceRadioV1665(root,'give'))return false;
+    // Native radio click fires its real input/change event (also for CSS-hidden radios).
+    // Never assign checked or change the visible label ourselves.
+    if(!add.checked)add.click();
+    let stable=0,lastRoot=null,lastForm=null;
+    for(let i=0;i<25;i++){
+      const currentRoot=rwphBalanceRootV1664(),currentForm=rwphBalanceFormV1664(currentRoot);
+      if(rwphBalanceModeSelectedV1664()){
+        stable=currentRoot===lastRoot&&currentForm===lastForm?stable+1:1;
+        if(stable>=3)return true;
+      }else stable=0;
+      lastRoot=currentRoot;lastForm=currentForm;
+      await new Promise(r=>setTimeout(r,100));
+    }
     return false;
   }
   function rwphBalanceValuesV1664(form,row) {
@@ -11214,7 +11254,7 @@
   }
   function rwphBalanceConfirmTargetV1664(row,pending) {
     const root=rwphBalanceRootV1664();
-    if(!root||!pending||pending.root!==root)return null;
+    if(!root||!pending||pending.root!==root||!rwphBalanceNativeModeV1665(root))return null;
     const labels=['confirm add money','confirm','yes','yes, add money','yes, add','add money'];
     const local=rwphBalanceControlsV1664(root,labels);
     const dialogs=Array.from(document.querySelectorAll('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i]')).filter(el=>rwphSendHelperVisible(el)&&!el.closest('#rw-pay-all-panel,#rw-payout-helper'));
@@ -11224,7 +11264,7 @@
       const scope=el.closest('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i],form')||el.parentElement;
       if(!scope)return false;
       const text=String(scope.textContent||'').replace(/\s+/g,' ').toLowerCase();
-      if(/\bgive money\b|\bgive points\b|\badd points\b/.test(text))return false;
+      if(/\bgiv(?:e|ing)\b[^.!?]{0,120}\b(?:money|cash|points|\$)\b|\badd points\b|\b(?:send|transfer)\b[^.!?]{0,120}\b(?:money|cash|points)\b/.test(text))return false;
       const shownAmounts=Array.from(text.matchAll(/\$\s*([\d,]+)/g)).map(m=>Number(m[1].replace(/,/g,'')));
       const amountMatch=shownAmounts.includes(rwphPayAllRowAmount(row));
       const name=String(row.name||'').toLowerCase();
@@ -11238,7 +11278,7 @@
       // Outside that exact form require a matching visible member and dollar amount.
       const sameForm=liveForm&&liveForm===pending.form&&liveForm.contains(el)&&rwphBalanceValuesV1664(liveForm,row)&&!rwphBalanceControlsV1664(liveForm,['give money']).length;
       const explicit=rwphBalanceLabelV1664(el).includes('confirm add money');
-      const confirmContext=explicit||/\b(confirm|are you sure|add money|add to balance)\b/.test(text)||root.contains(el)&&rwphBalanceLabelV1664(el).includes('yes');
+      const confirmContext=explicit||/\badd(?:ing)?\b[^.!?]{0,120}\b(?:money|balance)\b/.test(text);
       return confirmContext&&(sameForm||((explicit||scope.matches('[role="dialog"],[aria-modal="true"],[class*="confirm" i],[class*="dialog" i]'))&&amountMatch&&memberMatch));
     });
     return matches.length===1?matches[0]:null;
@@ -11678,7 +11718,7 @@
     const id = String(row?.id || "unknown");
     const name = row?.name || `Unknown ${id}`;
     const value = `${name} [${id}]`;
-    const field = rwphBalanceFormV1664()?.querySelector('input[name="searchAccount"]') || rwphFindPayAllMemberField();
+    const field = rwphBalanceModeSelectedV1664()?rwphBalanceFormV1664()?.querySelector('input[name="searchAccount"]'):null;
     rwphPayAllLastMemberField = field || null;
     rwphPayAllActiveScope = rwphPayAllFieldScope(field) || null;
     const filled = rwphSetPayAllFieldValue(field, value);
@@ -11696,14 +11736,14 @@
   async function rwphPrefillPayAllAmount(row) {
     const value = String(rwphPayAllRowAmount(row));
     const scope = rwphPayAllActiveScope && rwphSendHelperVisible(rwphPayAllActiveScope) ? rwphPayAllActiveScope : null;
-    let field = rwphBalanceFormV1664()?.querySelector('input.input-money:not([type="hidden"])') || rwphFindPayAllAmountField(scope);
+    let field = rwphBalanceModeSelectedV1664()?rwphBalanceFormV1664()?.querySelector('input.input-money:not([type="hidden"])'):null;
     let filled = rwphSetPayAllFieldValue(field, value);
     // Torn can render/re-render the amount field shortly after the member field/search selection changes.
     // Prefer the current member's active form/scope so the next payout does not land in an old amount box.
     for (let attempt = 0; !filled && attempt < 6; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 150));
       const retryScope = rwphPayAllActiveScope && rwphSendHelperVisible(rwphPayAllActiveScope) ? rwphPayAllActiveScope : null;
-      field = rwphBalanceFormV1664()?.querySelector('input.input-money:not([type="hidden"])') || rwphFindPayAllAmountField(retryScope);
+      field = rwphBalanceModeSelectedV1664()?rwphBalanceFormV1664()?.querySelector('input.input-money:not([type="hidden"])'):null;
       filled = rwphSetPayAllFieldValue(field, value);
     }
     if (filled && field) {
@@ -11846,6 +11886,7 @@
       const startBtn = e.target.closest?.("[data-pay-all-start]");
       if (startBtn) {
         if (!safeRows.length || !rwphIsPayAllWarningAccepted(panel)) return;
+        if(!rwphBalanceModeSelectedV1664()){rwphSetPayAllWarningAccepted(panel,false);rwphShowToast("Torn is not in Add To Balance mode. Select it and accept the warning again.","warn","RWPH Payments");return;}
         wizardState.page = "member";
         wizardState.index = 0;
         renderWizard();
@@ -11960,8 +12001,9 @@
         rwphDismissPayAllCopyPopupsSilently();
         const index = Number(nameBtn.dataset.payCopyName);
         const row = safeRows[index] || {};
-        await rwphPrefillPayAllMember(row);
-        if (wizardState.copied[index]) wizardState.copied[index].name = true;
+        const result = await rwphPrefillPayAllMember(row);
+        if (wizardState.copied[index]) wizardState.copied[index].name = !!result.filled;
+        if(!result.filled)rwphShowToast("Select Add To Balance in Torn and retry the prefill. Value copied for manual use.","warn","RWPH Payments");
         renderWizard();
         return;
       }
@@ -11972,8 +12014,9 @@
         rwphDismissPayAllCopyPopupsSilently();
         const index = Number(amountBtn.dataset.payCopyAmount);
         const row = safeRows[index] || {};
-        await rwphPrefillPayAllAmount(row);
-        if (wizardState.copied[index]) wizardState.copied[index].amount = true;
+        const result = await rwphPrefillPayAllAmount(row);
+        if (wizardState.copied[index]) wizardState.copied[index].amount = !!result.filled;
+        if(!result.filled)rwphShowToast("Select Add To Balance in Torn and retry the prefill. Value copied for manual use.","warn","RWPH Payments");
         renderWizard();
       }
     });
@@ -12827,6 +12870,7 @@
           <button type="button" id="rwph-payment-helper-native-confirm" class="primary" ${!state.sendRequested||rwphLicenceSubmissionLockedV1661(state)?'disabled':''}>${rwphLicenceSubmissionLockedV1661(state)?'Confirmation requested ✓':'Confirm Send — Yes'}</button>
         </div>
         <div class="rwph-xanax-wizard-nav"><button id="rwph-payment-helper-back" type="button" class="secondary" ${rwphLicenceSubmissionLockedV1661(state)?'disabled style="opacity:.35!important;cursor:not-allowed!important"':''}>Back</button><button id="rwph-payment-helper-close-wizard" type="button" class="secondary">Close Helper</button></div>
+        ${rwphLicenceSubmissionLockedV1661(state)?'<button id="rwph-payment-helper-new-purchase" type="button" class="primary" style="width:100%;margin-top:8px">Start Another Buy / Extension</button>':''}
       </div>`;
 
     return rwphPaymentHelperWizardPageHtmlV1568({...state,page:'licence'});
@@ -13032,6 +13076,13 @@
         return;
       }
       if (!state) return;
+      if(target.id==='rwph-payment-helper-new-purchase'){
+        e.preventDefault();
+        if(!e.isTrusted||!rwphLicenceSubmissionLockedV1661(state))return;
+        if(state.setupPreview){box.__rwphPaymentWizardState={...state,page:'licence',code:'',submitted:false,sendRequested:false,paymentVerified:false,receiverDone:false,amountDone:false,codeDone:false};rwphRenderPaymentHelperWizardV1568(box);return;}
+        rwphOpenPaymentHelperSelectionFirst('extend');
+        return;
+      }
 
       if (target.id === 'rwph-alliance-search-button') {
         e.preventDefault();
@@ -13151,17 +13202,21 @@
                 factionIds: state.mode === 'alliance' ? state.selectedFactions.map(f=>String(f.id)) : [],
                 allianceCode: state.mode === 'alliance' ? String(state.allianceCode || '') : '',
               });
-              if (!result?.code || !result?.pending || Number(result.expectedQty) !== quote.amount)
+              if(!box.isConnected||box.__rwphPaymentWizardState!==state||state.page!=='amount'||!target.isConnected)return;
+              if(result?.queueVersion!==1)throw new Error('Backend update required: deploy RWPH v1.1.665 and its payment queue migration before paying.');
+              if (!result?.code || !result?.pending || Number(result.expectedQty) !== quote.amount || rwphLicenceSubmissionLockedV1661({code:result.code}))
                 throw new Error('Backend did not confirm the quoted price. Please review the faction list and try again.');
               savePendingPayment(result);
               if (!saveXanaxPaymentHelper(result.code)) throw new Error('Could not save the payment code on this device.');
               state.code = String(result.code);
+              state.submitted=false; state.sendRequested=false;state.paymentVerified=false;
+              state.receiverDone=false;state.amountDone=false;state.codeDone=false;
               state.amount = Number(result.expectedQty);
               state.durationDays = Number(result.durationDays);
               state.billable = state.amount;
               box.dataset.rwphPaymentCode = state.code;
               updatePendingPaymentUi();
-              if (state.selectionFirst) {
+              {
                 state.selectionFirst = false;
                 GM_setValue('rwph_xanax_helper_open_request', JSON.stringify({ code: state.code,
                   mode: state.purchaseAction, createdAtMs: Date.now(), source: 'confirmed-group-licence' }));
@@ -13299,6 +13354,7 @@
     if (sessionStorage.getItem("rwph_xanax_helper_closed") === "1") return;
 
     const existingPanel = document.getElementById("rwph-xanax-send-status");
+    if(existingPanel?.__rwphPaymentWizardState?.code)return; // a poll cannot replace an active wizard
     const existingPayload = getXanaxPaymentHelper();
     if (existingPanel?.dataset?.rwphPaymentCode === String(code) && existingPayload?.code === String(code)) {
       return;
@@ -13390,8 +13446,8 @@
       if (state) {
         await rwphLoadExistingAllianceV1631(wizard, state);
         if (state.existingAlliance) { state.mode = 'alliance'; state.durationDays = 30; }
-        const intent = await apiPost('/api/paywall/intent', { userKey: getPaymentUserKey() });
-        if (intent?.mode === 'faction' || intent?.mode === 'alliance') {
+        const intent = await apiPost('/api/paywall/intent', { userKey: getPaymentUserKey(), code: state.code });
+        if (wizard?.__rwphPaymentWizardState===state && String(intent?.code||'')===String(state.code) && (intent?.mode === 'faction' || intent?.mode === 'alliance')) {
           state.mode = intent.mode;
           state.durationDays = Number(intent.durationDays || (intent.mode === 'alliance' ? 30 : 10));
           if (intent.mode === 'alliance') {
