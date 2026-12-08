@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper — Sidebar Inline UI
 // @namespace    RankedWarPayoutHelper.SidebarInlineUI
 // @author       Evil_Panda_420
-// @version      1.1.654
+// @version      1.1.656
 // @description  Sidebar UI with dedicated early Torn PDA launcher startup and diagnostic support; same normal RWPH faction-header position.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -22,13 +22,7 @@
   const RWPH_INLINE_649 = true;
   const RWPH_INLINE_SIDEBAR_649 = true;
   const rwphInline649 = {slot:null,active:null,items:new Set(),queued:false,observer:null,anchor:null,mode:null};
-  const rwphInline649Known = new Set([
-    'rw-payout-helper','rwph-sidebar-workspace','rwph-results-loading-panel','rwph-results-panel',
-    'rw-results-panel','rw-pay-all-panel','rwph-xanax-send-status','rwph-member-management-panel',
-    'rwph-newsletter-panel','rwph-newsletter-member-stats-panel','rwph-saved-reports-panel',
-    'rwph-licence-info-panel','rwph-layout-theme-panel','rwph-logo-picker-panel',
-    'rwph-basic-calculations-panel','rwph-advanced-calculations-panel','rw-wrong-payment-panel'
-  ]);
+  
   function rwphInline649Root() {
     return document.querySelector('#mainContainer')||document.querySelector('[class*="content-wrapper"]')||
       document.querySelector('main')||document.querySelector('#content')||document.body;
@@ -289,38 +283,10 @@
     // A second idempotent check prevents a late dock from resurrecting a pane.
     setTimeout(()=>{if(pane.isConnected && pane.dataset.rwphInlineClosing)rwphInlineCloseMountedPane(pane);},65);
   }
-  function rwphInline1651PageScroller(){
-    const slot=rwphInline649.slot;
-    if(!slot)return document.scrollingElement||document.documentElement;
-    let node=slot.parentElement;
-    while(node && node!==document.body && node!==document.documentElement){
-      try{
-        const css=getComputedStyle(node);
-        if(/auto|scroll|overlay/.test(css.overflowY) && node.scrollHeight>node.clientHeight+3)return node;
-      }catch(_){}
-      node=node.parentElement;
-    }
-    return document.scrollingElement||document.documentElement;
-  }
-  function rwphInline1651WheelToPage(event){
-    const slot=rwphInline649.slot;
-    if(!slot?.contains(event.target) || !event.cancelable || event.ctrlKey)return;
-    if(event.target.closest?.('textarea,select,[contenteditable="true"],input[type="range"],.rwph-allow-inner-scroll'))return;
-    const root=rwphInline1651PageScroller();
-    if(!root || Math.abs(event.deltaY)<0.1)return;
-    const delta=event.deltaY * (event.deltaMode===1?16:event.deltaMode===2?window.innerHeight:1);
-    const top=root.scrollTop;
-    const next=Math.max(0,Math.min(root.scrollHeight-root.clientHeight,top+delta));
-    if(next!==top){
-      event.preventDefault();
-      root.scrollTop=next;
-    }
-  }
   function rwphInline1651Install(){
     if(window.__rwphInline1651Installed)return;
     window.__rwphInline1651Installed=true;
     document.addEventListener('click',rwphInline1651CaptureClose,true);
-    document.addEventListener('wheel',rwphInline1651WheelToPage,{capture:true,passive:false});
   }
   function rwphInline649Sync(){
     const active=rwphInline649.active;
@@ -358,6 +324,8 @@
         #rwph-inline-slot,#rwph-inline-slot .rwph-inline-pane-649{
           overflow:visible!important;overscroll-behavior:auto!important;touch-action:pan-y!important;
         }
+        #rwph-inline-slot,#rwph-inline-slot *{overscroll-behavior-y:auto!important;}
+
         #rwph-inline-slot :is(.rw-body,.rwph-floating-panel-body,.rwph-saved-reports-body,.rwph-newsletter-main-scroll,
           .rwph-mm-body,.rwph-results-shell-body,.rwph-results-content-host-v1536,.rw-pay-all-scroll,
           .rw-pay-all-wizard-stage,.rw-pay-all-wizard-page,.rwph-xanax-scroll,#rwph-sidebar-content){
@@ -1030,6 +998,8 @@
         right:auto!important;bottom:auto!important;margin:0!important;
       }
       #rwph-logo-picker-panel .rwph-logo-picker-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;}
+      #rwph-logo-picker-panel .rwph-logo-picker-option{padding:6px!important;gap:0!important;align-items:center!important;justify-content:center!important;}
+      #rwph-logo-picker-panel .rwph-logo-picker-option img{width:100%!important;max-height:none!important;height:auto!important;object-fit:contain!important;aspect-ratio:5/2;}
       #rwph-logo-picker-panel .rwph-logo-picker-option{display:flex;flex-direction:column;gap:8px;text-align:left;padding:10px 10px 12px;min-height:0;}
       #rwph-logo-picker-panel .rwph-logo-picker-option img{display:block;width:100%;height:auto;max-height:96px;object-fit:contain;border-radius:0;background:transparent!important;}
       #rwph-logo-picker-panel .rwph-logo-picker-option .rwph-logo-picker-name{display:block;font-weight:950;font-size:13px;line-height:1.25;}
@@ -1612,37 +1582,9 @@
     rwphSetStatusReadyText(statusEl, readyText);
   }
 
-  function rwphQueueCrossTabPopup(context, message, mode = "info", title = "RWPH Info") {
-    try {
-      const payload = {
-        id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-        context: String(context || "general"),
-        message: String(message || "Done."),
-        mode: ["info", "warn", "error"].includes(mode) ? mode : "info",
-        title: String(title || "RWPH Info"),
-        createdAt: Date.now(),
-      };
-      GM_setValue(CROSS_TAB_POPUP_STORAGE_KEY, JSON.stringify(payload));
-      return payload.id;
-    } catch (e) {
-      console.warn("Could not queue RWPH popup for new tab:", e);
-      return "";
-    }
-  }
+  
 
-  function rwphClearCrossTabPopup(expectedContext = "") {
-    try {
-      if (!expectedContext) {
-        GM_setValue(CROSS_TAB_POPUP_STORAGE_KEY, "");
-        return;
-      }
-      const raw = GM_getValue(CROSS_TAB_POPUP_STORAGE_KEY, "");
-      const payload = raw ? JSON.parse(raw) : null;
-      if (!payload || payload.context === expectedContext) GM_setValue(CROSS_TAB_POPUP_STORAGE_KEY, "");
-    } catch (_) {
-      GM_setValue(CROSS_TAB_POPUP_STORAGE_KEY, "");
-    }
-  }
+  
 
   function rwphConsumeCrossTabPopup(context, delayMs = 350) {
     try {
@@ -1868,30 +1810,7 @@
     }
   }
 
-  function rwphOpenPaymentHelperFromPendingResult(result, status, mode = "unlock") {
-    if (!result || !result.code) return false;
-
-    savePendingPayment(result);
-    saveXanaxPaymentHelper(result.code);
-
-    const existingText = result.existingPending
-      ? "Existing pending payment code found. Opening the Licence Payment Wizard in this tab instead of creating a new code."
-      : "Payment code ready. Opening the Xanax send page in this tab. RWPH will check automatically after you send the Xanax.";
-    const helperMessage = result.instructions || existingText;
-
-    rwphQueueCrossTabPopup("xanax-payment", helperMessage, "info", "RWPH Payment");
-    const openedPaymentHelper = openXanaxPaymentPage(result.code, mode);
-    if (!openedPaymentHelper) {
-      rwphClearCrossTabPopup("xanax-payment");
-      rwphToastPanelInfo(status, "Payment code is ready, but RWPH could not navigate to the Xanax send page. Click the helper button in the payment card.", "warn", "RWPH Payment");
-    } else if (status) {
-      status.textContent = result.existingPending ? "Existing Licence Payment Wizard is opening in this tab." : "Licence Payment Wizard is opening in this tab.";
-    }
-
-    updatePendingPaymentUi();
-    startAutoPaymentCheck(getPaymentUserKey(), mode);
-    return openedPaymentHelper;
-  }
+  
 
   function updatePendingPaymentUi() {
     const pending = getPendingPayment();
@@ -2959,136 +2878,94 @@
     }, true);
   }
 
-  function rwphPanelMinimumLayoutSize(panel) {
-    const mobilePanel = window.matchMedia?.("(max-width: 760px), (pointer: coarse)")?.matches;
-    const isXanaxHelper = panel?.id === "rwph-xanax-send-status";
-    const isResults = panel?.id === "rw-results-panel" || panel?.classList?.contains("rw-results-panel");
-    const isPayAll = panel?.id === "rw-pay-all-panel" || panel?.classList?.contains("rw-pay-all-panel");
-    const minWidth = mobilePanel
-      ? (isResults ? 170 : (isXanaxHelper ? 240 : (isPayAll ? 240 : 150)))
-      : (isResults ? 280 : (isXanaxHelper ? 300 : (isPayAll ? 260 : 150)));
-    // v1.1.601: All panels and wizard pages may be shortened.  Their bodies
-    // scroll independently; don't use content height as the resize minimum.
-    const minHeight = 88;
-    return { minWidth, minHeight };
-  }
+  
 
   function rwphApplyPanelGeometry(panel, saved, { normalized = false } = {}) {
-    if(RWPH_INLINE_649)return false;
-    if (!panel || !saved) return false;
-    const { minWidth, minHeight } = rwphPanelMinimumLayoutSize(panel);
-    const viewport = rwphPanelViewportV1606();
-    const viewportWidth = viewport.width;
-    const viewportHeight = viewport.height;
-
-    const requestedWidth = normalized && Number.isFinite(Number(saved.widthRatio))
-      ? Number(saved.widthRatio) * viewportWidth
-      : Number(saved.width);
-    const requestedHeight = normalized && Number.isFinite(Number(saved.heightRatio))
-      ? Number(saved.heightRatio) * viewportHeight
-      : Number(saved.height);
-    const requestedLeft = normalized && Number.isFinite(Number(saved.leftRatio))
-      ? Number(saved.leftRatio) * viewportWidth
-      : Number(saved.left);
-    const requestedTop = normalized && Number.isFinite(Number(saved.topRatio))
-      ? Number(saved.topRatio) * viewportHeight
-      : Number(saved.top);
-
-    const width = Math.min(Math.max(minWidth, requestedWidth || minWidth), Math.max(minWidth, viewportWidth - 16));
-    const height = Math.min(Math.max(minHeight, requestedHeight || minHeight), Math.max(minHeight, viewportHeight - 16));
-    const left = Math.min(Math.max(8, requestedLeft || 8), Math.max(8, viewportWidth - width - 8));
-    const top = Math.min(Math.max(8, requestedTop || 8), Math.max(8, viewportHeight - height - 8));
-
-    panel.style.setProperty("position", "fixed", "important");
-    panel.style.setProperty("left", `${Math.round(left)}px`, "important");
-    panel.style.setProperty("top", `${Math.round(top)}px`, "important");
-    panel.style.setProperty("right", "auto", "important");
-    panel.style.setProperty("bottom", "auto", "important");
-    panel.style.setProperty("width", `${Math.round(width)}px`, "important");
-    panel.style.setProperty("height", `${Math.round(height)}px`, "important");
-    rwphCompactShortPanelHeaderV1601(panel,height);
-    panel.style.setProperty("min-height", "0px", "important");
-    panel.style.setProperty("max-height", "none", "important");
-    panel.style.setProperty("transform", "none", "important");
-    rwphEnsurePanelTextScale(panel);
-    if (panel.dataset.rwphUnifiedLayoutReady === "1") rwphMarkWidthDrivenPanelPartsV1596(panel);
-    rwphApplyUnifiedPanelContentScaleV1594(panel, width, height);
-    rwphUnifiedPanelLayoutEventV1593(panel);
-    return true;
+    return false;
   }
 
   // v1.1.599 — Personal geometry is device-local and saved only after a user
   // finishes moving/resizing a real panel. Admin previews never write here.
   // The backend's published PC / Phone-PDA layouts remain the default source.
-  function rwphReadPersonalPanelLayoutsV1599() {
-    try {
-      const raw = GM_getValue(RWPH_PERSONAL_PANEL_LAYOUTS_KEY_V1599, "");
-      const data = typeof raw === "string" ? (raw ? JSON.parse(raw) : {}) : raw;
-      if (!data || typeof data !== "object" || Array.isArray(data)) return { pc: {}, mobile: {} };
-      return {
-        pc: data.pc && typeof data.pc === "object" && !Array.isArray(data.pc) ? data.pc : {},
-        mobile: data.mobile && typeof data.mobile === "object" && !Array.isArray(data.mobile) ? data.mobile : {},
-      };
-    } catch (error) {
-      console.warn("RWPH could not read saved personal panel positions:", error);
-      return { pc: {}, mobile: {} };
-    }
-  }
+  
 
-  function rwphSavePersonalPanelGeometryV1599(panel) {
-    if(RWPH_INLINE_649)return false;
-    if (!panel?.isConnected || !panel.id || panel.dataset?.rwphDefaultSetupPreview === "1") return false;
-    if (panel.id === "rwph-default-setup-controller") return false;
-    const templateKey = rwphWizardPageLayoutKeyV1600(panel);
-    if (!RWPH_DEFAULT_SETUP_PANEL_TARGETS.some(target => target.id === templateKey)) return false;
-    const layoutKey = rwphPersonalWizardPageLayoutKeyV1600(panel);
-    const bounds = panel.getBoundingClientRect();
-    const viewport = rwphPanelViewportV1606();
-    const vw = viewport.width;
-    const vh = viewport.height;
-    if (![bounds.left, bounds.top, bounds.width, bounds.height].every(Number.isFinite) || bounds.width < 40 || bounds.height < 40) return false;
-    const device = rwphGlobalLayoutDevice();
-    const layouts = rwphReadPersonalPanelLayoutsV1599();
-    layouts[device][layoutKey] = {
-      left: Math.round(bounds.left), top: Math.round(bounds.top),
-      width: Math.round(bounds.width), height: Math.round(bounds.height),
-      leftRatio: bounds.left / vw, topRatio: bounds.top / vh,
-      widthRatio: bounds.width / vw, heightRatio: bounds.height / vh,
-      viewportWidth: vw, viewportHeight: vh, updatedAt: Date.now(),
-    };
-    try {
-      GM_setValue(RWPH_PERSONAL_PANEL_LAYOUTS_KEY_V1599, JSON.stringify(layouts));
-      panel.dataset.rwphUserAdjustedGeometryV1597 = "1";
-      return true;
-    } catch (error) {
-      console.warn("RWPH could not save personal panel position:", error);
-      return false;
-    }
-  }
+  
 
-  function rwphApplyPersonalPanelLayoutV1599(panel) {
-    if (!panel?.isConnected || !panel.id || panel.dataset?.rwphDefaultSetupPreview === "1") return false;
-    const savedLayouts = rwphReadPersonalPanelLayoutsV1599()[rwphGlobalLayoutDevice()] || {};
-    const saved = savedLayouts[rwphPersonalWizardPageLayoutKeyV1600(panel)]
-      || savedLayouts[rwphWizardPageLayoutKeyV1600(panel)] || savedLayouts[panel.id];
-    if (!saved || typeof saved !== "object") return false;
-    const values = [saved.left, saved.top, saved.width, saved.height].map(Number);
-    if (!values.every(Number.isFinite) || values[2] < 40 || values[3] < 40) return false;
-    const vw = Number(window.innerWidth || document.documentElement.clientWidth || 1024);
-    const vh = rwphPanelViewportV1606().height;
-    const exactViewport = Math.abs(vw - Number(saved.viewportWidth || vw)) <= 4
-      && Math.abs(vh - Number(saved.viewportHeight || vh)) <= 4;
-    rwphApplyPanelGeometry(panel, saved, { normalized: !exactViewport });
-    panel.dataset.rwphUserAdjustedGeometryV1597 = "1";
-    return true;
-  }
+  
 
   function rwphApplyPanelLayout(panel) {
-    if (RWPH_INLINE_649) return;
-    // Sidebar edition has exactly one owner for docked layouts: rwphSidebarSetFrame.
-    // Keep normal RWPH's standalone wizard geometry only for these two panels.
-    if (panel?.id === 'rwph-xanax-send-status' || panel?.id === 'rw-pay-all-panel')
-      rwphSidebarApplyDefaultGeometry(panel);
+    return;
+  }
+
+
+  // v1.1.656 — consistent content-only scaling for all four editions.
+  // Scale the existing direct child content sections, not the outer panel
+  // geometry. Skip nested panel roots to avoid multiplying zoom twice.
+  const RWPH_CONTENT_SIZE_TARGETS_V1656 = [
+    '#rw-payout-helper','#rwph-sidebar-workspace','#rwph-logo-picker-panel',
+    '#rwph-layout-theme-panel','#rwph-licence-info-panel','#rwph-xanax-send-status',
+    '#rw-pay-all-panel','#rwph-results-panel','#rwph-results-loading-panel',
+    '#rwph-member-management-panel','.rwph-floating-panel',
+    '.rwph-calculation-settings-panel','.rw-results-panel',
+    '.rwph-unified-layout-v1593','.rwph-inline-pane-649',
+    '.rwph-sidebar-docked-pane'
+  ].join(',');
+  let rwphContentSizeObserverV1656 = null;
+  let rwphContentSizeUpdateQueuedV1656 = false;
+  function rwphInstallContentSizeCssV1656(){
+    if(document.getElementById('rwph-content-size-css-v1656'))return;
+    const style=document.createElement('style');style.id='rwph-content-size-css-v1656';
+    style.textContent=`
+      body .rwph-content-size-root-v1656 > :not(style):not(script):not(.rw-resize-handle):not(.rwph-inline-1651-back-to-main){
+        zoom:var(--rwph-ui-scale,1)!important;
+      }
+      /* Keep the panel itself fixed to its Torn inline slot or saved floating
+         window position; scaling applies to the actual content and controls. */
+      #rwph-inline-slot > .rwph-content-size-root-v1656{zoom:1!important;}
+    `;
+    (document.head||document.documentElement).appendChild(style);
+  }
+  function rwphApplyContentSizeToOpenPanelsV1656(nextPercent=null){
+    rwphInstallContentSizeCssV1656();
+    const raw=Number(nextPercent);
+    const percent=Number.isFinite(raw)&&nextPercent!==null ? raw : rwphContentSizePercentV1597();
+    const factor=Math.max(0.75,Math.min(1.35,percent/100));
+    const panels=[...document.querySelectorAll(RWPH_CONTENT_SIZE_TARGETS_V1656)];
+    // Walk in DOM order: ancestor before descendant, so nested sidebar panes
+    // inherit a single scale rather than applying two zoom multipliers.
+    for(const panel of panels){
+      if(!(panel instanceof HTMLElement)||!panel.isConnected)continue;
+      if(panel.parentElement?.closest('.rwph-content-size-root-v1656')){
+        panel.classList.remove('rwph-content-size-root-v1656');
+        panel.style.removeProperty('--rwph-ui-scale');
+        continue;
+      }
+      panel.classList.add('rwph-content-size-root-v1656');
+      panel.style.setProperty('--rwph-ui-scale',factor.toFixed(4),'important');
+      panel.dataset.rwphUiScale=factor.toFixed(4);
+    }
+    return factor;
+  }
+  function rwphInstallContentSizeV1656(){
+    rwphApplyContentSizeToOpenPanelsV1656();
+    // Inline already mounts every opened panel through rwphInline649Activate,
+    // which calls rwphApplyUnifiedPanelContentScaleV1594. A second observer
+    // competes with Sidebar's close/docking observer and could reopen panels.
+    if(typeof rwphInline649Activate==='function')return;
+    if(rwphContentSizeObserverV1656||!document.documentElement)return;
+    rwphContentSizeObserverV1656=new MutationObserver(records=>{
+      const added=records.some(r=>r.type==='childList' && [...r.addedNodes].some(node=>{
+        if(!(node instanceof HTMLElement))return false;
+        if(node.matches(RWPH_CONTENT_SIZE_TARGETS_V1656))return true;
+        // Wrappers containing new panels (e.g. Torn route changes).
+        if(!node.children.length)return false;
+        return !!node.querySelector(RWPH_CONTENT_SIZE_TARGETS_V1656);
+      }));
+      if(!added||rwphContentSizeUpdateQueuedV1656)return;
+      rwphContentSizeUpdateQueuedV1656=true;
+      setTimeout(()=>{rwphContentSizeUpdateQueuedV1656=false;rwphApplyContentSizeToOpenPanelsV1656();},25);
+    });
+    rwphContentSizeObserverV1656.observe(document.documentElement,{childList:true,subtree:true});
   }
 
   function rwphContentSizePercentV1597() {
@@ -3102,9 +2979,7 @@
     const percent = Math.max(RWPH_CONTENT_SIZE_MIN_V1597,
       Math.min(RWPH_CONTENT_SIZE_MAX_V1597, Math.round((Number.isFinite(amount) ? amount : 100) / 5) * 5));
     GM_setValue(RWPH_CONTENT_SIZE_KEY_V1597, percent);
-    document.querySelectorAll('.rwph-unified-layout-v1593,.rwph-inline-pane-649').forEach((panel) => {
-      if (panel instanceof HTMLElement) rwphApplyUnifiedPanelContentScaleV1594(panel);
-    });
+    rwphApplyContentSizeToOpenPanelsV1656(percent);
     document.querySelectorAll('#rwph-user-content-size-value').forEach((el) => {
       el.textContent = `${percent}%`;
     });
@@ -3188,67 +3063,10 @@
     }
     return panel.id;
   }
-  function rwphWizardPageTargetV1600(panel, page = '') {
-    const key = rwphWizardPageLayoutKeyV1600(panel, page);
-    return RWPH_DEFAULT_SETUP_PANEL_TARGETS.find(target => target.id === key) || null;
-  }
-  function rwphPersonalWizardPageLayoutKeyV1600(panel) {
-    const templateKey = rwphWizardPageLayoutKeyV1600(panel);
-    if (templateKey === 'rw-pay-all-panel-member' && panel.dataset.rwphDefaultSetupPreview !== '1') {
-      // One remembered position/size for each actual payee, while Admin Setup
-      // publishes one common Member Payment default for everyone in the faction.
-      const memberId = String(panel.dataset.rwphWizardMemberId || '').replace(/[^0-9]/g, '');
-      if (memberId) return `${templateKey}-${memberId}`;
-    }
-    return templateKey;
-  }
+  
+  
   function rwphSetWizardLayoutPageV1600(panel, page, { setupPreview = false } = {}) {
-    if(RWPH_INLINE_649){if(panel)panel.dataset.rwphWizardPage=page;return true;}
-    if (!panel?.isConnected) return false;
-    const key = rwphWizardPageLayoutKeyV1600(panel, page);
-    if (!key || key === panel.id) return false;
-    const personalKey = page === 'member' ? rwphPersonalWizardPageLayoutKeyV1600(panel) : key;
-    const pageChanged = panel.dataset.rwphLastPageStorageKey !== personalKey;
-    panel.dataset.rwphWizardPage = page;
-    panel.dataset.rwphLastPageStorageKey = personalKey;
-    if (pageChanged) panel.dataset.rwphUserAdjustedGeometryV1597 = '0';
-    if (setupPreview || panel.dataset.rwphDefaultSetupPreview === '1') return true;
-    // Restore *this page* only; a move/resize on another page is independent.
-    if (rwphApplyPersonalPanelLayoutV1599(panel)) return true;
-    if (rwphSidebarUiEnabled()) {
-      const device=rwphSidebarDevice();
-      const layouts=rwphSidebar.defaults?.[device]?.panels||{};
-      const chosen=layouts[key]||layouts[panel.id];
-      if(chosen)rwphApplyPanelGeometry(panel,chosen,{normalized:true});
-      else {
-        const target=rwphWizardPageTargetV1600(panel,page);
-        if(target)rwphApplyPanelGeometry(panel,rwphDefaultSetupFallbackGeometry(target,device));
-      }
-      if(!rwphSidebar.defaults?.[device])rwphSidebarFetchAdminDefaults().then(()=>{
-        if(panel.isConnected && panel.dataset.rwphWizardPage===page && panel.dataset.rwphDefaultSetupPreview!=='1' && panel.dataset.rwphUserAdjustedGeometryV1597!=='1'){
-          const published=rwphSidebar.defaults?.[device]?.panels||{};
-          const newer=published[key]||published[panel.id];
-          if(newer && !rwphReadPersonalPanelLayoutsV1599()[device]?.[personalKey]) rwphApplyPanelGeometry(panel,newer,{normalized:true});
-        }
-      }).catch(()=>{});
-      return true;
-    }
-    const published = rwphGlobalPanelLayoutsCache.layouts?.[rwphGlobalLayoutDevice()]?.panels || {};
-    const chosen = published[key] || published[panel.id]; // older 1-panel admin layouts remain valid
-    if (chosen) rwphApplyPanelGeometry(panel, chosen, { normalized: true });
-    else {
-      const target = rwphWizardPageTargetV1600(panel, page);
-      if (target) rwphApplyPanelGeometry(panel, rwphDefaultSetupFallbackGeometry(target, rwphGlobalLayoutDevice()));
-    }
-    // If global defaults are still loading, apply this page when they arrive.
-    if (!rwphGlobalPanelLayoutsCache.loaded) {
-      rwphFetchGlobalPanelLayouts(false).then(() => {
-        if (panel.isConnected && panel.dataset.rwphWizardPage === page && panel.dataset.rwphDefaultSetupPreview !== '1') {
-          if (panel.dataset.rwphUserAdjustedGeometryV1597 !== '1') rwphApplyPanelLayout(panel);
-        }
-      }).catch(() => {});
-    }
-    return true;
+    if(panel)panel.dataset.rwphWizardPage=page;return true;
   }
 
   // Every normal movable/resizable RWPH panel belongs here. The setup controller itself
@@ -3335,22 +3153,7 @@
     try { GM_setValue(DEFAULT_SETUP_WIZARD_STORAGE_KEY, ""); } catch (_) {}
   }
 
-  function rwphDefaultSetupCleanHomeUrl(rawUrl = window.location.href) {
-    try {
-      const url = new URL(String(rawUrl || window.location.href), window.location.origin);
-      const path = String(url.pathname || "").toLowerCase();
-      if (path.endsWith("/item.php")) return "https://www.torn.com/factions.php?step=your";
-      url.searchParams.delete("rwphDefaultSetup");
-      url.searchParams.delete("rwphSendXanax");
-      url.searchParams.delete("rwphCode");
-      url.searchParams.delete("rwphTo");
-      url.searchParams.delete("rwphName");
-      url.searchParams.delete("rwphItemId");
-      return url.toString();
-    } catch (_) {
-      return "https://www.torn.com/factions.php?step=your";
-    }
-  }
+  
 
   function rwphDefaultSetupPaymentsRoute() {
     return "https://www.torn.com/factions.php?step=your&rwphDefaultSetup=payments#/tab=controls&rwphPayAll=1";
@@ -3474,9 +3277,7 @@
     });
   }
 
-  function rwphCloseDefaultSetupPanel() {
-    try { document.getElementById("rwph-default-setup-panel")?.remove(); } catch (_) {}
-  }
+  
 
   async function rwphFinishDefaultSetupWizard(cancelled = false) {
     const state = rwphDefaultSetupState;
@@ -3919,121 +3720,10 @@
     return controller;
   }
 
-  async function rwphStartDefaultSetupWizard(device, adminKey) {
-    if (rwphDefaultSetupState) return;
-    const safeDevice = String(device || "").toLowerCase() === "mobile" ? "mobile" : "pc";
-    await rwphFetchGlobalPanelLayouts(true).catch(() => {});
-    rwphCloseDefaultSetupPanel();
-
-    rwphRemoveDefaultSetupPreview();
-    // Close any currently open target panels so the wizard can open the real panel cleanly one at a time.
-    for (const target of RWPH_DEFAULT_SETUP_PANEL_TARGETS) {
-      const existing = document.getElementById(target.id);
-      if (existing) {
-        try { existing.remove(); } catch (_) {}
-      }
-    }
-
-    rwphSetPanelOpenState(false);
-    setLauncherOpenState(false);
-    rwphDefaultSetupState = {
-      device: safeDevice,
-      adminKey,
-      index: 0,
-      currentTarget: null,
-      panels: {},
-      homeUrl: rwphDefaultSetupCleanHomeUrl(window.location.href),
-    };
-    rwphPersistDefaultSetupWizard();
-    rwphCreateDefaultSetupController();
-    await rwphOpenDefaultSetupPreview();
-  }
+  
 
   function rwphOpenDefaultSetupPanel(adminKey) {
-    if(RWPH_INLINE_649)return;
-    rwphCloseDefaultSetupPanel();
-    rwphEnsureFloatingPanelCss();
-    const panel = document.createElement("section");
-    panel.id = "rwph-default-setup-panel";
-    panel.className = "rwph-floating-panel rwph-default-setup-panel";
-    panel.style.cssText = `
-      position:fixed;
-      z-index:2147483644;
-      right:18px;
-      top:110px;
-      width:min(480px,calc(100vw - 20px));
-      height:min(500px,calc(100vh - 20px));
-      min-width:min(300px,calc(100vw - 24px));
-      min-height:300px;
-      overflow:hidden;
-      display:flex;
-      flex-direction:column;
-    `;
-    panel.innerHTML = `
-      <div class="rwph-panel-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;cursor:move;touch-action:none;user-select:none;">
-        <div class="rwph-panel-title"><img class="rwph-dynamic-logo-icon" src="${rwphCurrentLogoIconUri()}" alt="RWPH"><b>Default Setup</b><div class="rw-muted" style="font-size:11px;">Global panel positions and sizes</div></div>
-        <button id="rwph-default-setup-close" class="danger" type="button" title="Close" aria-label="Close">×</button>
-      </div>
-      <div class="rwph-floating-panel-body rwph-default-setup-panel-body" style="padding:14px;overflow-y:auto;overflow-x:hidden;flex:1 1 auto;min-height:0;box-sizing:border-box;">
-        <div class="rw-card" style="padding:12px;margin-bottom:12px;">
-          <b>Choose which default layout to edit.</b>
-          <div class="rw-muted" style="margin-top:6px;line-height:1.45;">PC and Phone/PDA use completely separate saved defaults. For the most accurate result, run the PC setup on a PC and the Phone/PDA setup on a phone or Torn PDA. RWPH saves each user's panel positions and sizes separately on their own browser/device. These admin settings are the starting layout when no personal adjustment is saved. Users can select Restore Default Panel Positions on the main panel to return all panels to these published defaults.</div>
-        </div>
-        <label style="display:grid;gap:6px;margin-bottom:12px;">Setup type
-          <select id="rwph-default-setup-device">
-            <option value="pc"${rwphIsMobileOrPdaView() ? "" : " selected"}>PC</option>
-            <option value="mobile"${rwphIsMobileOrPdaView() ? " selected" : ""}>Phone / PDA</option>
-          </select>
-        </label>
-        <div id="rwph-default-setup-saved-summary" class="rw-card" style="padding:12px;margin-bottom:12px;">Loading current defaults...</div>
-        <div class="rw-card" style="padding:12px;margin-bottom:12px;">
-          <b>How it works</b>
-          <ol style="margin:8px 0 0 20px;padding:0;line-height:1.55;">
-            <li>Click Start Setup.</li>
-            <li>RWPH opens all ${RWPH_DEFAULT_SETUP_PANEL_TARGETS.length} real script panels one at a time, including the calculation panels, every page of both payment wizards, and this Default Setup panel.</li>
-            <li>Move and resize the actual panel to the default you want.</li>
-            <li>Press Next Panel to save it and continue.</li>
-            <li>After the last panel, the complete layout is saved to MySQL for everyone.</li>
-          </ol>
-        </div>
-        <button id="rwph-default-setup-start" type="button" class="primary" style="width:100%;">Start Setup</button>
-        <div id="rwph-default-setup-status" class="rw-muted" style="margin-top:10px;">Ready.</div>
-      </div>
-    `;
-    document.body.appendChild(panel);
-    rwphEnablePanelMoveResize(panel, ".rwph-panel-head");
-    panel.querySelector("#rwph-default-setup-close")?.addEventListener("click", rwphCloseDefaultSetupPanel);
-
-    const renderSummary = (layouts) => {
-      const summary = panel.querySelector("#rwph-default-setup-saved-summary");
-      if (!summary) return;
-      const row = (device, label) => {
-        const layout = layouts?.[device];
-        const count = Object.keys(layout?.panels || {}).length;
-        const when = layout?.updatedAt ? new Date(Number(layout.updatedAt)).toLocaleString() : "Not configured";
-        return `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;"><b>${label}</b><span class="rw-muted">${count ? `${count} panels · ${esc(when)}` : "Not configured"}</span></div>`;
-      };
-      summary.innerHTML = `${row("pc", "PC")}${row("mobile", "Phone / PDA")}`;
-    };
-    renderSummary(rwphGlobalPanelLayoutsCache.layouts);
-    rwphFetchGlobalPanelLayouts(true).then(renderSummary).catch(() => {
-      const status = panel.querySelector("#rwph-default-setup-status");
-      if (status) status.textContent = "Could not refresh saved defaults. You can still start setup; saving requires the updated backend.";
-    });
-
-    panel.querySelector("#rwph-default-setup-start")?.addEventListener("click", async () => {
-      const button = panel.querySelector("#rwph-default-setup-start");
-      const status = panel.querySelector("#rwph-default-setup-status");
-      const device = panel.querySelector("#rwph-default-setup-device")?.value || "pc";
-      if (button) button.disabled = true;
-      if (status) status.textContent = `Starting ${rwphDefaultSetupDeviceLabel(device)} setup...`;
-      try {
-        await rwphStartDefaultSetupWizard(device, adminKey);
-      } catch (e) {
-        if (button) button.disabled = false;
-        if (status) status.textContent = `Could not start setup: ${e.message}`;
-      }
-    });
+    return;
   }
 
   function rwphSaveActiveTab(area, tabName) {
@@ -5044,9 +4734,9 @@
       `<option value="${esc(themeKey)}" ${themeKey === key ? "selected" : ""}>${esc(theme.label || themeKey)}</option>`
     ).join("");
     const colourFields = [
-      ["base", "PANELS / CARDS / ROWS / INPUTS", "Controls panel bodies, cards, rows, title bars, scroll areas, inputs and selects. RWPH automatically derives subtle depth from this one colour."],
-      ["text", "ALL TEXT", "Controls normal text, labels, values and muted text derived from this colour."],
-      ["outline", "ALL OUTLINES / BORDERS / ACCENTS", "Controls borders, outlines, highlights and the main RWPH accent colour."],
+      ["base", "PANELS / CARDS / ROWS / INPUTS"],
+      ["text", "ALL TEXT"],
+      ["outline", "ALL OUTLINES / BORDERS / ACCENTS"],
     ];
 
     const panel = document.createElement("div");
@@ -5093,7 +4783,7 @@
         </div>
 
         <div class="rwph-theme-master-grid">
-          ${colourFields.map(([prop, label, help]) => `
+          ${colourFields.map(([prop, label]) => `
             <div class="rw-card rwph-theme-master-field" data-rwph-theme-field="${prop}">
               <label>${esc(label)}</label>
               <div class="rwph-theme-master-controls">
@@ -5101,7 +4791,6 @@
                 <input type="text" data-rwph-theme-hex="${prop}" value="${esc(activeMaster[prop].toUpperCase())}" inputmode="text" spellcheck="false" aria-label="${esc(label)} hex colour">
                 <span data-rwph-theme-swatch="${prop}" class="rwph-theme-master-swatch" style="background:${esc(activeMaster[prop])};"></span>
               </div>
-              <small class="rw-muted">${esc(help)}</small>
             </div>`).join("")}
         </div>
 
@@ -5250,10 +4939,8 @@
       font-family: Inter, Segoe UI, Arial, sans-serif;
     `;
     const optionsHtml = Object.entries(RWPH_LOGO_PRESETS).map(([logoKey, asset]) => `
-      <button type="button" class="rwph-layout-theme-option rwph-logo-picker-option ${logoKey === key ? "primary" : "secondary"}" data-rwph-logo-choice="${logoKey}" aria-pressed="${logoKey === key ? "true" : "false"}">
+      <button type="button" class="rwph-layout-theme-option rwph-logo-picker-option ${logoKey === key ? "primary" : "secondary"}" data-rwph-logo-choice="${logoKey}" aria-label="${esc(asset.label)}" title="${esc(asset.label)}" aria-pressed="${logoKey === key ? "true" : "false"}">
         <img src="${asset.image}" alt="${esc(asset.label)} preview" loading="lazy">
-        <span class="rwph-logo-picker-name">${esc(asset.label)}</span>
-        <span class="rwph-logo-picker-note">${esc(asset.description)}</span>
       </button>
     `).join("");
     panel.innerHTML = `
@@ -5262,11 +4949,6 @@
         <button id="rwph-logo-picker-close" class="danger" type="button" title="Close" aria-label="Close" style="margin:0;">×</button>
       </div>
       <div class="rwph-floating-panel-body rwph-layout-theme-body" style="padding:14px;overflow-y:auto;overflow-x:hidden;flex:1 1 auto;min-height:0;">
-        <div class="rwph-logo-current-preview rw-card">
-          <b>Current logo:</b> <span id="rw-current-logo-label">${esc(current.label)}</span><br>
-          <span class="rw-muted">This switch updates the launcher logo and the RWPH logos shown through the main panels and floating panels. Launcher buttons display the full selected 2.5:1 logo.</span>
-          <img class="rwph-dynamic-logo-banner" src="${rwphCurrentLogoBannerUri()}" alt="Current RWPH logo preview">
-        </div>
         <div class="rwph-logo-picker-options">${optionsHtml}</div>
       </div>
     `;
@@ -6124,12 +5806,23 @@
           <div class="rw-card"><div class="rwph-stat-label">Days / Hours / Minutes remaining</div><div id="rwph-my-licence-remaining" class="rwph-stat-value">${esc(timeLeft)}</div></div>
           <div class="rw-card"><div class="rwph-stat-label">Expiry date / time</div><div id="rwph-my-licence-expiry" class="rwph-stat-value">${esc(expiresText)}</div></div>
           <div class="rw-card"><div class="rwph-stat-label">New licence rates</div><div class="rwph-stat-value">Faction: 1 Xanax / 10 days (no discounts); Alliance: 1 Xanax per faction / 10 days, 1 Xanax off per added faction / 30 days (1.5× at 360+ days)</div></div>
+          <div class="rw-card"><div class="rwph-stat-label">Licence action</div>
+            <button id="rwph-licence-info-buy-extend" type="button" class="primary" data-rwph-licence-mode="${valid ? 'extend' : 'unlock'}" style="width:100%;min-height:36px;margin-top:5px;">${valid ? 'Extend Licence' : 'Buy Licence'}</button>
+          </div>
         </div>
         <div id="rwph-my-licence-factions" class="rwph-my-licence-factions" aria-live="polite"><div class="rw-card">Loading verified faction/member access...</div></div>
       </div>
     `;
     document.body.appendChild(panel);
     rwphLoadOwnLicenceDetails(panel, info);
+    panel.querySelector('#rwph-licence-info-buy-extend')?.addEventListener('click', (event)=>{
+      const button=event.currentTarget;
+      if(button.dataset.rwphBusy==='1')return;
+      const mode=button.dataset.rwphLicenceMode==='extend'?'extend':'unlock';
+      button.dataset.rwphBusy='1';
+      const success=rwphOpenPaymentHelperSelectionFirst(mode,document.getElementById('rw-status')||null);
+      if(!success){button.dataset.rwphBusy='0';button.disabled=false;}
+    });
     panel.querySelector("#rwph-licence-info-close")?.addEventListener("click", rwphCloseLicenceInfoPanel);
     rwphEnablePanelMoveResize(panel, ".rwph-panel-head");
   }
@@ -6155,11 +5848,15 @@
       const data = await apiPost('/api/paywall/my-licence-details', { userKey: key });
       if (!panel.isConnected) return;
       if (!data.valid) {
+        const action=panel.querySelector('#rwph-licence-info-buy-extend');
+        if(action){action.dataset.rwphLicenceMode='unlock';action.textContent='Buy Licence';}
         if (type) type.textContent = 'No active licence';
         if (remaining) remaining.textContent = 'Expired';
         host.innerHTML = '<div class="rw-card">No active Faction or Alliance Licence covers your current faction.</div>';
         return;
       }
+      const action=panel.querySelector('#rwph-licence-info-buy-extend');
+      if(action){action.dataset.rwphLicenceMode='extend';action.textContent='Extend Licence';}
       if (type) type.textContent = (data.licenceMode === 'alliance' ? 'Alliance Licence' : 'Faction Licence') + ' · Active';
       if (expiry) expiry.textContent = formatUnixDate(data.expiresAt);
       if (remaining) remaining.textContent = rwphLicenceTimeToMinute(data.expiresAt);
@@ -8649,30 +8346,7 @@
   }
 
   function rwphApplyResultsShellDefaultGeometry(panel, mode = "loading") {
-    if(RWPH_INLINE_649)return;
-    if (!panel || rwphSidebarUiEnabled()) return;
-    const cfg = rwphResultsShellConfig(mode);
-    const coarse = !!window.matchMedia?.("(max-width: 760px), (pointer: coarse)")?.matches;
-    const vw = Math.max(300, Number(window.innerWidth || 0));
-    const vh = Math.max(360, Number(window.innerHeight || 0));
-    const margin = coarse ? 6 : 16;
-    const width = Math.min(cfg.width, Math.max(280, vw - (margin * 2)));
-    const height = Math.min(cfg.height, Math.max(300, vh - (margin * 2)));
-    const left = Math.max(margin, Math.round((vw - width) / 2));
-    const top = Math.max(margin, Math.round((vh - height) / 2));
-    panel.style.setProperty("position", "fixed", "important");
-    panel.style.setProperty("left", `${left}px`, "important");
-    panel.style.setProperty("top", `${top}px`, "important");
-    panel.style.setProperty("right", "auto", "important");
-    panel.style.setProperty("bottom", "auto", "important");
-    panel.style.setProperty("width", `${width}px`, "important");
-    panel.style.setProperty("height", `${height}px`, "important");
-    panel.style.setProperty("min-width", coarse ? "260px" : "300px", "important");
-    panel.style.setProperty("min-height", coarse ? "260px" : "300px", "important");
-    panel.style.setProperty("max-width", "calc(100vw - 12px)", "important");
-    panel.style.setProperty("max-height", "calc(100vh - 12px)", "important");
-    panel.style.setProperty("transform", "none", "important");
-    panel.style.setProperty("overflow", "hidden", "important");
+    return;
   }
 
   function rwphApplyResultsShellMode(tabOrPanel, mode = "loading", applyLayout = true) {
@@ -11542,11 +11216,7 @@
     return !!(panel && panel.dataset?.payWarningAccepted === "1");
   }
 
-  function rwphRequirePayAllWarningAccepted(panel, statusEl = null) {
-    if (rwphIsPayAllWarningAccepted(panel)) return true;
-    rwphToastPanelInfo(statusEl && rwphCanWriteStatusText(statusEl) ? statusEl : null, "Click Accept Warning first, then confirm Torn is set to Add To Balance before using prefill buttons.", "warn", "RWPH Payments");
-    return false;
-  }
+  
 
   function closePayAllCopyPanel() {
     const existing=document.getElementById('rw-pay-all-panel');
@@ -13403,35 +13073,18 @@
     }
   }
 
-  function rwphGetPoint(e) {
-    const touch = e?.touches?.[0] || e?.changedTouches?.[0];
-    return {
-      x: Number(touch?.clientX ?? e?.clientX ?? 0),
-      y: Number(touch?.clientY ?? e?.clientY ?? 0),
-    };
-  }
+  
 
-  function rwphBlockTouchDefaults(el) {
-    if (!el) return;
-    el.style.touchAction = "none";
-    el.style.webkitUserSelect = "none";
-    el.style.userSelect = "none";
-  }
+  
 
-  function rwphSetPanelStyle(panel, prop, value) {
-    if (!panel) return;
-    panel.style.setProperty(prop, String(value), "important");
-  }
+  
 
   // v1.1.593: The only typography policy is the RWPH theme CSS. Panel
   // movement/resizing does not mutate computed font sizes or scale DOM nodes.
   // Keep compatibility functions because saved/admin layouts still contain
   // legacy textScale metadata. The value is no longer applied to descendants.
-  function rwphGetPanelTextScale(panel) { return 1; }
-  function rwphEnsurePanelTextScale(panel, requestedScale = null) {
-    if (panel?.dataset) panel.dataset.rwphTextScale = "1";
-    return 1;
-  }
+  
+  
 
   // v1.1.597: Only the user's Content Size preference changes typography,
   // cards and buttons. Geometry controls reflow/scroll but NEVER content scale.
@@ -13440,165 +13093,22 @@
     const factor = rwphContentSizePercentV1597() / 100;
     panel.style.setProperty("--rwph-ui-scale", factor.toFixed(4), "important");
     panel.dataset.rwphUiScale = factor.toFixed(4);
+    rwphApplyContentSizeToOpenPanelsV1656();
     return factor;
   }
 
-  function rwphUnifiedPanelBoundsV1593(panel) {
-    const sizes = rwphPanelMinimumLayoutSize(panel);
-    const viewport = rwphPanelViewportV1606();
-    const vw = viewport.width;
-    const vh = viewport.height;
-    return { minWidth: Math.min(sizes.minWidth, Math.max(100, vw - 16)),
-      minHeight: Math.min(sizes.minHeight, Math.max(100, vh - 16)),
-      maxWidth: Math.max(100, vw - 16), maxHeight: Math.max(100, vh - 16), vw, vh };
-  }
+  
 
-  function rwphUnifiedPanelLayoutEventV1593(panel) {
-    if (!panel?.isConnected) return;
-    try { panel.dispatchEvent(new CustomEvent("rwph:panel-layout", { bubbles: false })); } catch (_) {}
-  }
+  
 
   const rwphUnifiedPanelEnginesV1593 = new Map();
   let rwphUnifiedEngineCleanupObserverV1593 = null;
-  function rwphRegisterUnifiedEngineV1593(panel, controller) {
-    rwphUnifiedPanelEnginesV1593.set(panel, controller);
-    if (rwphUnifiedEngineCleanupObserverV1593 || typeof MutationObserver !== "function") return;
-    let checkQueued = false;
-    rwphUnifiedEngineCleanupObserverV1593 = new MutationObserver(() => {
-      if (checkQueued) return;
-      checkQueued = true;
-      queueMicrotask(() => {
-        checkQueued = false;
-        for (const [el, abort] of rwphUnifiedPanelEnginesV1593) {
-          if (!el.isConnected) {
-            abort.abort();
-            rwphUnifiedPanelEnginesV1593.delete(el);
-          }
-        }
-      });
-    });
-    rwphUnifiedEngineCleanupObserverV1593.observe(document.documentElement, { childList: true, subtree: true });
-  }
+  
 
   // RWPH v1.1.598: single authoritative geometry and content-flow system.
   // Deliberately uses *existing* theme variables and leaves the Theme/Colour
   // selector and palette creation fully separate from the layout controller.
-  function rwphInstallWidthDrivenPanelStylesV1596() {
-    if (document.getElementById('rwph-layout-engine-v1598')) return;
-    const style = document.createElement('style');
-    style.id = 'rwph-layout-engine-v1598';
-    style.textContent = `
-      body .rwph-unified-layout-v1593{
-        box-sizing:border-box!important; display:flex!important;
-        flex-direction:column!important; align-items:stretch!important;
-        overflow:hidden!important;resize:none!important;
-        contain:layout!important;min-width:0!important;min-height:0!important;
-      }
-      /* A short panel retains a usable compact header and scrolls its body.
-         Applies to every supported RWPH panel and wizard page. */
-      body .rwph-unified-layout-v1593.rwph-short-height-v1601 > .rwph-unified-header-v1596{
-        min-height:0!important;max-height:52px!important;flex:0 1 auto!important;
-        overflow-x:hidden!important;overflow-y:hidden!important;
-      }
-      body .rwph-unified-layout-v1593.rwph-short-height-v1601 > .rwph-unified-body-v1596{
-        flex:1 1 0%!important;min-height:0!important;
-        overflow-y:auto!important;overflow-x:hidden!important;
-        overscroll-behavior:contain!important;
-      }
-      body .rwph-unified-layout-v1593 > .rwph-unified-part-v1596{
-        zoom:var(--rwph-ui-scale,1)!important;
-        width:100%!important;max-width:100%!important;min-width:0!important;
-        box-sizing:border-box!important; margin-left:0!important;margin-right:0!important;
-      }
-      body .rwph-unified-layout-v1593 > .rwph-unified-header-v1596{
-        flex:0 0 auto!important;min-height:0!important;overflow-x:clip!important;
-        user-select:none!important;touch-action:none!important;
-      }
-      body .rwph-unified-layout-v1593 > .rwph-unified-body-v1596{
-        flex:1 1 0%!important;min-height:0!important;
-        overflow-x:hidden!important;overflow-y:auto!important;
-        overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch!important;
-        scrollbar-width:thin!important;
-        scrollbar-color:var(--rwph-theme-outline) var(--rwph-theme-bg2)!important;
-        touch-action:pan-y!important;
-      }
-      body .rwph-unified-layout-v1593 > .rwph-unified-body-v1596 *,
-      body .rwph-unified-layout-v1593 > .rwph-unified-header-v1596 *{
-        box-sizing:border-box;min-width:0;
-      }
-      body .rwph-unified-layout-v1593 > .rwph-unified-body-v1596 :is(
-        .rw-row,.rw-actions,.rwph-calc-ux-card,.rwph-ux-section,fieldset,details,
-        .rwph-saved-report-card,.rwph-xanax-wizard-card,.rw-pay-all-wizard-page,
-        .rw-pay-all-wizard-stage,.rw-pay-all-copy-grid,.rw-pay-all-wizard-nav,
-        .rwph-newsletter-main-scroll,.rwph-panel-content){
-        width:auto;max-width:100%!important;min-width:0!important;
-        overflow-wrap:anywhere!important;
-      }
-      body .rwph-unified-layout-v1593 > .rwph-unified-body-v1596 :is(input,select,textarea,button){
-        max-width:100%!important;min-width:0!important;
-      }
-      body .rwph-unified-layout-v1593 .rwph-theme-logo-current-label,
-      body .rwph-unified-layout-v1593 #rw-current-logo-label{
-        white-space:normal!important;overflow-wrap:anywhere!important;text-overflow:clip!important;
-      }
-      body #rw-pay-all-panel.rwph-unified-layout-v1593 > .rw-pay-all-scroll{
-        display:block!important;overflow-y:auto!important;overflow-x:hidden!important;
-        overscroll-behavior:contain!important;touch-action:pan-y!important;
-      }
-      body #rw-pay-all-panel.rwph-unified-layout-v1593 .rw-pay-all-wizard-stage,
-      body #rw-pay-all-panel.rwph-unified-layout-v1593 .rw-pay-all-wizard-page{
-        display:block!important;transform:none!important;
-        flex:none!important;width:100%!important;max-width:100%!important;
-        height:auto!important;min-height:0!important;overflow:visible!important;
-        --rwph-paycopy-layout-width:100%;
-      }
-      /* Override the older Ranked War Payouts flex/height rules with higher specificity.
-         The STAGE grows to natural page height; only the outer BODY scrolls. */
-      body #rw-pay-all-panel.rwph-secondary-panel-v1529.rwph-unified-layout-v1593 > .rw-pay-all-scroll{
-        display:block!important;flex:1 1 0%!important;height:auto!important;min-height:0!important;
-        overflow-y:auto!important;overflow-x:hidden!important;scrollbar-width:thin!important;
-      }
-      body #rw-pay-all-panel.rwph-secondary-panel-v1529.rwph-unified-layout-v1593 .rw-pay-all-wizard-stage{
-        display:block!important;flex:none!important;height:max-content!important;min-height:0!important;
-        overflow:visible!important;transform:none!important;width:100%!important;max-width:100%!important;
-      }
-      body #rw-pay-all-panel.rwph-secondary-panel-v1529.rwph-unified-layout-v1593 .rw-pay-all-wizard-page{
-        display:flex!important;flex:none!important;flex-direction:column!important;
-        height:auto!important;min-height:0!important;width:100%!important;max-width:100%!important;
-        overflow:visible!important;justify-content:flex-start!important;
-      }
-      body #rw-pay-all-panel.rwph-secondary-panel-v1529.rwph-unified-layout-v1593 .rw-pay-all-wizard-page[data-pay-all-page="complete"]{
-        display:flex!important;flex-direction:column!important;min-height:0!important;height:auto!important;
-      }
-      body .rwph-unified-layout-v1593 > .rw-resize-handle{
-        position:absolute!important;display:block!important;z-index:175!important;
-        width:20px!important;height:20px!important;touch-action:none!important;
-        background:transparent!important;box-shadow:none!important;
-        border-color:var(--rwph-theme-outline)!important;
-      }
-      body .rwph-unified-layout-v1593 > .rw-resize-handle-nw{
-        top:5px!important;left:5px!important;right:auto!important;bottom:auto!important;
-        cursor:nwse-resize!important;border-left:2px solid var(--rwph-theme-outline)!important;
-        border-top:2px solid var(--rwph-theme-outline)!important;border-right:0!important;border-bottom:0!important;
-      }
-      body .rwph-unified-layout-v1593 > .rw-resize-handle-sw{
-        bottom:5px!important;left:5px!important;right:auto!important;top:auto!important;
-        cursor:nesw-resize!important;border-left:2px solid var(--rwph-theme-outline)!important;
-        border-bottom:2px solid var(--rwph-theme-outline)!important;border-right:0!important;border-top:0!important;
-      }
-      body .rwph-unified-layout-v1593 > .rw-resize-handle-se{
-        bottom:5px!important;right:5px!important;left:auto!important;top:auto!important;
-        cursor:nwse-resize!important;border-right:2px solid var(--rwph-theme-outline)!important;
-        border-bottom:2px solid var(--rwph-theme-outline)!important;border-left:0!important;border-top:0!important;
-      }
-      @media (pointer:coarse){
-        body .rwph-unified-layout-v1593 > .rw-resize-handle{
-          width:28px!important;height:28px!important;
-        }
-      }
-    `;
-    (document.head || document.documentElement).appendChild(style);
-  }
+  
 
   function rwphMarkWidthDrivenPanelPartsV1596(panel, handleSelector = '.rw-head') {
     if (!panel?.isConnected) return;
@@ -13637,225 +13147,19 @@
     }
   }
 
-  function rwphCompactShortPanelHeaderV1601(panel, height) {
-    const compact = Number(height) < 180;
-    panel.classList.toggle('rwph-short-height-v1601',compact);
-    const headers = panel.querySelectorAll(':scope > .rwph-unified-header-v1596');
-    for (const head of headers) {
-      if (compact) {
-        // Old panel-specific header heights have higher specificity than the
-        // shared CSS; normalize only while the panel is shortened.
-        head.style.setProperty('height','52px','important');
-        head.style.setProperty('min-height','0px','important');
-        head.style.setProperty('max-height','52px','important');
-        head.style.setProperty('flex','0 0 52px','important');
-        head.style.setProperty('padding-top','4px','important');
-        head.style.setProperty('padding-bottom','4px','important');
-        head.style.setProperty('overflow','hidden','important');
-      } else {
-        for (const name of ['height','min-height','max-height','flex','padding-top','padding-bottom','overflow'])
-          head.style.removeProperty(name);
-      }
-    }
-  }
+  
 
-  function rwphAttachUnifiedPanelEngineV1593(panel, handleSelector = '.rw-head') {
-    if(RWPH_INLINE_649)return;
-    if (!panel) return;
-    if (panel.dataset.rwphUnifiedLayoutReady === '1') {
-      rwphMarkWidthDrivenPanelPartsV1596(panel,handleSelector);
-      return;
-    }
-    panel.dataset.rwphUnifiedLayoutReady='1';
-    panel.dataset.rwphDragReady='1';
-    panel.dataset.rwphResizeReady='1';
-    panel.classList.add('rwph-unified-layout-v1593');
-    rwphInstallWidthDrivenPanelStylesV1596();
-    rwphMarkWidthDrivenPanelPartsV1596(panel,handleSelector);
-
-    panel.querySelectorAll(':scope > .rw-resize-handle-ne,:scope > .resize-handle-ne')
-      .forEach(el=>el.remove());
-    for (const dir of ['nw','sw','se']) {
-      let grip=panel.querySelector(`:scope > .rw-resize-handle-${dir}`);
-      if (!grip) {
-        grip=document.createElement('div');
-        grip.className=`rw-resize-handle rw-resize-handle-${dir}`;
-        panel.appendChild(grip);
-      }
-      grip.dataset.rwphResizeDir=dir;
-      grip.title=`Resize ${dir==='nw'?'top-left':dir==='sw'?'bottom-left':'bottom-right'}`;
-      grip.style.touchAction='none';
-    }
-    const clamp=(v,lo,hi)=>Math.min(Math.max(v,lo),Math.max(lo,hi));
-    const panelRect=()=>panel.getBoundingClientRect();
-    let pending=null;
-    let frame=0;
-    let gesture=null;
-    let lastSize='';
-    const apply=(geometry,notify=true)=>{
-      if (!panel.isConnected) return;
-      const b=rwphUnifiedPanelBoundsV1593(panel);
-      const width=clamp(geometry.width,b.minWidth,b.maxWidth);
-      const height=clamp(geometry.height,b.minHeight,b.maxHeight);
-      const left=clamp(geometry.left,8,Math.max(8,b.vw-width-8));
-      const top=clamp(geometry.top,8,Math.max(8,b.vh-height-8));
-      // Geometry only. No DOM measurements / font scaling in pointermove.
-      for (const [name,value] of Object.entries({
-        position:'fixed',left:`${Math.round(left)}px`,top:`${Math.round(top)}px`,
-        right:'auto',bottom:'auto',width:`${Math.round(width)}px`,
-        height:`${Math.round(height)}px`,minHeight:'0px',maxHeight:'none',transform:'none',
-      })) panel.style.setProperty(name,value,'important');
-      rwphCompactShortPanelHeaderV1601(panel,height);
-      if (notify) {
-        const size=`${Math.round(width)}:${Math.round(height)}`;
-        if (size!==lastSize) {
-          lastSize=size;
-          rwphUnifiedPanelLayoutEventV1593(panel);
-        }
-      }
-    };
-    const schedule=geometry=>{
-      pending=geometry;
-      if (frame) return;
-      frame=requestAnimationFrame(()=>{
-        frame=0;
-        if (!pending) return;
-        const next=pending;pending=null;
-        apply(next);
-      });
-    };
-    const finish=()=>{
-      if (frame) cancelAnimationFrame(frame);
-      frame=0;
-      if (pending) { const next=pending;pending=null;apply(next); }
-      if (!gesture) return;
-      const began=gesture;
-      gesture=null;
-      panel.classList.remove('rwph-layout-gesturing-v1598');
-      const current=panelRect();
-      const changed=Math.abs(current.left-began.left)>1 || Math.abs(current.top-began.top)>1
-        || Math.abs(current.width-began.width)>1 || Math.abs(current.height-began.height)>1;
-      if (changed && panel.dataset?.rwphDefaultSetupPreview !== '1') {
-        rwphSavePersonalPanelGeometryV1599(panel);
-      }
-      rwphUnifiedPanelLayoutEventV1593(panel);
-    };
-    const blocked='button,a,input,select,textarea,summary,label,[role="button"],[contenteditable],.rwph-fit-control-v1491';
-    const down=e=>{
-      if (e.button!==undefined && e.button!==0) return;
-      if (!(e.target instanceof Element)) return;
-      const hit=e.target.closest('.rw-resize-handle');
-      const resizing=!!hit && hit.parentElement===panel;
-      if (!resizing) {
-        const head=e.target.closest(handleSelector);
-        if (!head || !panel.contains(head) || e.target.closest(blocked)) return;
-      }
-      const rect=panelRect();
-      gesture={pointerId:e.pointerId,fromX:e.clientX,fromY:e.clientY,
-        left:rect.left,top:rect.top,width:rect.width,height:rect.height,
-        resize:resizing,dir:hit?.dataset.rwphResizeDir||'se'};
-      if (panel.dataset?.rwphDefaultSetupPreview!=='1') panel.dataset.rwphUserAdjustedGeometryV1597='1';
-      panel.classList.add('rwph-layout-gesturing-v1598');
-      e.preventDefault(); e.stopPropagation();
-    };
-    const move=e=>{
-      const g=gesture;
-      if (!g || (g.pointerId!==undefined && e.pointerId!==g.pointerId)) return;
-      const dx=e.clientX-g.fromX,dy=e.clientY-g.fromY;
-      if (!g.resize) schedule({left:g.left+dx,top:g.top+dy,width:g.width,height:g.height});
-      else {
-        const b=rwphUnifiedPanelBoundsV1593(panel);
-        const width=clamp(g.width+(g.dir.includes('w')?-dx:dx),b.minWidth,b.maxWidth);
-        const height=clamp(g.height+(g.dir.includes('n')?-dy:dy),b.minHeight,b.maxHeight);
-        schedule({left:g.dir.includes('w')?g.left+g.width-width:g.left,
-          top:g.dir.includes('n')?g.top+g.height-height:g.top,width,height});
-      }
-      e.preventDefault();
-    };
-    const up=e=>{
-      if (!gesture || (e.pointerId!==undefined && e.pointerId!==gesture.pointerId)) return;
-      finish();
-    };
-    const abort=new AbortController();
-    rwphRegisterUnifiedEngineV1593(panel,abort);
-    panel.addEventListener('pointerdown',down,{signal:abort.signal});
-    window.addEventListener('pointermove',move,{passive:false,signal:abort.signal});
-    window.addEventListener('pointerup',up,{signal:abort.signal});
-    window.addEventListener('pointercancel',up,{signal:abort.signal});
-    window.addEventListener('blur',finish,{signal:abort.signal});
-    const keepInView=()=>{
-      if (!panel.isConnected) return;
-      // The OS keyboard isn't a resize gesture. Keep geometry and saved
-      // positions intact until a genuine rotation/viewport change occurs.
-      if (rwphPanelViewportV1606().keyboard) return;
-      const r=panelRect();
-      schedule({left:r.left,top:r.top,width:r.width,height:r.height});
-    };
-    window.addEventListener('resize',keepInView,{passive:true,signal:abort.signal});
-    // A narrow panel can be rerendered by the host. Reapply flow classes on
-    // root-level child replacements without replacing or moving any controls.
-    if (typeof MutationObserver==='function') {
-      const observer=new MutationObserver(()=>{
-        rwphMarkWidthDrivenPanelPartsV1596(panel,handleSelector);
-        if(panel.classList.contains('rwph-short-height-v1601')) rwphCompactShortPanelHeaderV1601(panel,panel.getBoundingClientRect().height);
-      });
-      observer.observe(panel,{childList:true});
-      abort.signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
-    }
-    if (typeof ResizeObserver==='function') {
-      const observer=new ResizeObserver(()=>{
-        if (!panel.isConnected || gesture) return;
-        // Native/fullscreen/admin geometry changes share this same controller.
-        rwphMarkWidthDrivenPanelPartsV1596(panel,handleSelector);
-      });
-      observer.observe(panel);
-      abort.signal.addEventListener('abort',()=>observer.disconnect(),{once:true});
-    }
-    abort.signal.addEventListener('abort',()=>{finish();if(frame)cancelAnimationFrame(frame);},{once:true});
-    panel.style.setProperty('box-sizing','border-box','important');
-    rwphApplyUnifiedPanelContentScaleV1594(panel);
-    rwphEnsurePanelTextScale(panel);
-    // Apply initial bounds synchronously. Scheduling an old initial rectangle
-    // could run AFTER rwphApplyPanelLayout restores a saved user/admin layout,
-    // unexpectedly jumping the panel back to the built-in position.
-    const initial=panelRect();
-    apply({left:initial.left,top:initial.top,width:initial.width,height:initial.height});
-  }
+  
 
   // Kept as compatibility shims for older panel setup calls. The engine is
   // attached only once, regardless of which entry point a panel uses.
-  function makeDraggable(panel, handleSelector = ".rw-head") {
-    rwphAttachUnifiedPanelEngineV1593(panel, handleSelector);
-  }
-  function makeResizable(panel) {
-    rwphAttachUnifiedPanelEngineV1593(panel);
-  }
+  
+  
 
   function rwphEnablePanelMoveResize(panel, handleSelector = ".rw-head") {
-    if(RWPH_INLINE_649){
-      if(panel?.id==='rw-payout-helper' && RWPH_INLINE_SIDEBAR_649)return;
+    if(panel?.id==='rw-payout-helper' && RWPH_INLINE_SIDEBAR_649)return;
       if(panel && !panel.closest('#rwph-sidebar-workspace') && !panel.closest('#rwph-inline-slot'))rwphInline649Mount(panel);
       return;
-    }
-    if (!panel) return;
-    if (rwphSidebarUiEnabled() && Object.prototype.hasOwnProperty.call(RWPH_SIDEBAR_DOCK_IDS,panel.id)) {
-      // Docked feature panels share one workspace controller; standalone dialogs retain the original engine.
-      try { rwphEnsureThreeColourThemeSystem(); rwphApplyPanelThemeChoice(); rwphEnsureMainUiCssV1527(); } catch (_) {}
-      return;
-    }
-    try {
-      rwphEnsureThreeColourThemeSystem();
-      rwphApplyPanelThemeChoice();
-      rwphEnsureMainUiCssV1527();
-      panel.setAttribute("data-rwph-ui-generation", rwphIsSecondaryPanelV1529(panel) ? "v1.1.529" : "v1.1.527");
-    } catch (_) {}
-    panel.querySelectorAll?.(":scope > .rw-resize-handle-ne, :scope > .resize-handle-ne").forEach((handle) => handle.remove());
-    try { rwphDecorateSecondaryPanelV1529(panel, handleSelector); } catch (_) {}
-    makeDraggable(panel, handleSelector);
-    makeResizable(panel);
-    rwphApplyPanelLayout(panel);
-    rwphEnsurePanelTextScale(panel);
-    try { rwphDecorateCleanPanelV1491(panel, handleSelector); } catch (_) {}
   }
 
   function rwphApiTermsTableHtml(options = {}) {
@@ -14943,6 +14247,7 @@
               </div>
               <div class="rw-actions rw-settings-time-actions">
                 <button id="rw-autofill" class="secondary" type="button" data-rwph-autofill-mode="standard">Auto-fill Last Finished War</button>
+                <span id="rw-autofill-tick-v1656" class="rwph-autofill-tick-v1656" role="status" aria-live="polite" style="display:inline-flex;align-items:center;justify-content:center;min-height:28px;line-height:1;font-weight:800;font-size:24px;color:#46d586;"></span>
               </div>
               <div class="rw-row">
                 <label>Member Payout
@@ -15004,6 +14309,7 @@
 </div>
 <div class="rw-actions rw-settings-time-actions">
 <button class="secondary" data-rwph-autofill-mode="points" id="rw-points-autofill" type="button">Auto-fill Last Finished War</button>
+<span id="rw-points-autofill-tick-v1656" class="rwph-autofill-tick-v1656" role="status" aria-live="polite" style="display:inline-flex;align-items:center;justify-content:center;min-height:28px;line-height:1;font-weight:800;font-size:24px;color:#46d586;"></span>
 </div>
 <div class="rw-row">
 <label>Member Payout 
@@ -15448,7 +14754,20 @@
       }
     }
 
+    // The confirmation stays next to its own Basic/Advanced Auto-fill button.
+    // A tick means the API returned valid war dates and RWPH saved them; never
+    // show it merely because the request started or failed.
+    function rwphSetWarAutofillTickV1656(mode,completed){
+      const id = rwphNormalizeCalculationMode(mode) === 'points'
+        ? 'rw-points-autofill-tick-v1656' : 'rw-autofill-tick-v1656';
+      const tick = document.getElementById(id);
+      if(!tick)return;
+      tick.textContent = completed ? '✓' : '';
+      tick.setAttribute('aria-label',completed ? 'Last finished war auto-filled successfully' : '');
+      tick.title = completed ? 'Last finished war auto-filled successfully' : '';
+    }
     async function rwphAutoFillWarTimesForMode(mode = "standard") {
+      rwphSetWarAutofillTickV1656(mode,false);
       const status = document.getElementById("rw-status");
       const userKey = document.getElementById("rw-key").value.trim();
       const token = GM_getValue(PAYWALL_TOKEN_STORAGE_KEY, "");
@@ -15461,6 +14780,7 @@
         const war = result.war;
         rwphSetTimeWindowForMode(mode, war.start, war.end);
         rwphSavePayoutFormState();
+        rwphSetWarAutofillTickV1656(mode,true);
 
         const msg = `${rwphModeLabel(mode)} times auto-filled: ${readableTime(war.start)} to ${readableTime(war.end)}.`;
         rwphToastPanelInfo(status, msg, "info", "RWPH Info");
@@ -15486,6 +14806,11 @@
 
     document.getElementById("rw-autofill")?.addEventListener("click", () => rwphAutoFillWarTimesForMode("standard"));
     document.getElementById("rw-points-autofill")?.addEventListener("click", () => rwphAutoFillWarTimesForMode("points"));
+    // Manual edits make the previous auto-fill confirmation no longer current.
+    for(const [id,mode] of [['rw-from','standard'],['rw-to','standard'],
+                            ['rw-points-from','points'],['rw-points-to','points']]){
+      document.getElementById(id)?.addEventListener('input',()=>rwphSetWarAutofillTickV1656(mode,false));
+    }
 
     async function rwphRunCalculation(calculationMode = "standard") {
       rwphFormatPayoutMoneyInputs();
@@ -15948,52 +15273,7 @@
     }
     return applied;
   }
-  function rwphSidebarBindNavWidthDrag(shell){
-    const handle=shell.querySelector('#rwph-sidebar-edge-resizer');
-    const nav=shell.querySelector('#rwph-sidebar-navigation');
-    if(!handle||!nav)return;
-    let active=null;
-    handle.addEventListener('pointerdown',e=>{
-      if(e.button!==0||rwphSidebar.collapsed||shell.classList.contains('rwph-sidebar-minimized'))return;
-      e.preventDefault();e.stopPropagation();
-      active={id:e.pointerId,x:e.clientX,width:nav.getBoundingClientRect().width};
-      handle.setPointerCapture?.(e.pointerId);
-      shell.classList.add('rwph-sidebar-nav-resizing');
-    });
-    handle.addEventListener('pointermove',e=>{
-      if(!active||e.pointerId!==active.id)return;
-      rwphSidebarApplyNavWidth(active.width+e.clientX-active.x);
-    });
-    const finish=e=>{
-      if(!active||e.pointerId!==active.id)return;
-      const current=Number.parseFloat(shell.style.getPropertyValue('--rwph-sidebar-nav-width'))||active.width;
-      active=null;
-      shell.classList.remove('rwph-sidebar-nav-resizing');
-      if(handle.hasPointerCapture?.(e.pointerId))handle.releasePointerCapture(e.pointerId);
-      rwphSidebarApplyNavWidth(current,true);
-    };
-    handle.addEventListener('pointerup',finish);
-    handle.addEventListener('pointercancel',finish);
-    handle.addEventListener('keydown',e=>{
-      if(rwphSidebar.collapsed||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
-      e.preventDefault();e.stopPropagation();
-      const now=nav.getBoundingClientRect().width;
-      const bounds=rwphSidebarNavWidthBounds(shell);
-      const next=e.key==='Home'?bounds.min:e.key==='End'?bounds.max:now+(e.key==='ArrowRight'?1:-1)*(e.shiftKey?25:10);
-      rwphSidebarApplyNavWidth(next,true);
-    });
-    handle.addEventListener('dblclick',()=>rwphSidebarApplyNavWidth(rwphSidebarDevice()==='mobile'?76:220,true));
-    if(typeof ResizeObserver==='function'){
-      const observer=new ResizeObserver(()=>rwphSidebarApplyNavWidth());
-      observer.observe(shell);
-      // Disconnected workspace nodes are re-created by the normal RWPH close handler.
-      rwphSidebar.navResizeObserver?.disconnect?.();
-      rwphSidebar.navResizeObserver=observer;
-    }
-    const onNavViewportResize=()=>{if(shell.isConnected)rwphSidebarApplyNavWidth();};
-    window.addEventListener('resize',onNavViewportResize);
-    rwphSidebar.navWindowResizeListener=onNavViewportResize;
-  }
+  
   function rwphSidebarToggleCollapsed(force) {
     rwphSidebar.collapsed = typeof force==='boolean'?force:!rwphSidebar.collapsed;
     GM_setValue(RWPH_SIDEBAR_COLLAPSE_KEY,rwphSidebar.collapsed);
@@ -16154,58 +15434,7 @@
     })();
     try{return await rwphSidebar.loadingDefaults;}finally{rwphSidebar.loadingDefaults=null;}
   }
-  function rwphSidebarDragResize(shell){
-    if(shell.dataset.rwphSidebarMoveReady==='1')return;
-    shell.dataset.rwphSidebarMoveReady='1';
-    const header=shell.querySelector('#rwph-sidebar-header');
-    const begin=(e,kind)=>{
-      if(e.button!==0||shell.classList.contains('rwph-sidebar-maximized')||shell.classList.contains('rwph-sidebar-minimized')||rwphSidebar.wizardOpen)return;
-      if(e.target.closest('button,input,select,textarea'))return;
-      const original=shell.getBoundingClientRect(),startX=e.clientX,startY=e.clientY;
-      let dragged=false;
-      const movement=ev=>{
-        const dx=ev.clientX-startX,dy=ev.clientY-startY;
-        if(Math.abs(dx)+Math.abs(dy)<2)return;
-        dragged=true;
-        let {left,top,width,height}=original;
-        if(kind==='move'){left+=dx;top+=dy;}
-        else{
-          if(kind.includes('e'))width+=dx;
-          if(kind.includes('w')){left+=dx;width-=dx;}
-          if(kind.includes('s'))height+=dy;
-          if(kind.includes('n')){top+=dy;height-=dy;}
-        }
-        rwphSidebarSetFrame(shell,{left,top,width,height});
-      };
-      const done=()=>{
-        window.removeEventListener('pointermove',movement);
-        window.removeEventListener('pointerup',done);
-        window.removeEventListener('pointercancel',done);
-        if(dragged && (!rwphSidebarSetupState || rwphSidebarSetupState.index!==0)){
-          rwphSidebarWriteLocalGeometry(shell.id,rwphSidebarRectGeometry(shell));
-          shell.dataset.rwphSidebarFrameUserAdjusted='1';
-        }
-      };
-      window.addEventListener('pointermove',movement);
-      window.addEventListener('pointerup',done,{once:true});
-      window.addEventListener('pointercancel',done,{once:true});
-      e.preventDefault();
-    };
-    header?.addEventListener('pointerdown',e=>begin(e,'move'));
-    shell.querySelectorAll('[data-rwph-sidebar-resize]').forEach(handle=>handle.addEventListener('pointerdown',e=>{
-      e.stopPropagation();begin(e,handle.dataset.rwphSidebarResize);
-    }));
-    // Refit a previous manual frame to a reduced browser viewport. The tab body
-    // is container-responsive and never receives explicit pixel widths.
-    const onResize=()=>{
-      if(!shell.isConnected || shell.classList.contains('rwph-sidebar-maximized') || shell.classList.contains('rwph-sidebar-minimized'))return;
-      if(!shell.style.getPropertyValue('--rwph-frame-width'))return;
-      const r=shell.getBoundingClientRect();
-      rwphSidebarSetFrame(shell,{left:r.left,top:r.top,width:r.width,height:r.height});
-    };
-    window.addEventListener('resize',onResize);
-    rwphSidebar.frameResizeListener=onResize;
-  }
+  
   function rwphSidebarStandaloneWizardSync(){
     const wizard=document.getElementById('rwph-xanax-send-status')||document.getElementById('rw-pay-all-panel');
     const shell=document.getElementById('rwph-sidebar-workspace');
@@ -17905,80 +17134,9 @@
     });
   }
 
-  function rwphFreezeCloseControlsV1506(panel) {
-    if (!panel?.querySelectorAll) return;
-    const selectors = [
-      '#rw-close','#rw-results-close','#rwph-close-helper','#rwph-saved-reports-close','#rw-wrong-payment-close',
-      '#rwph-default-setup-close','#rwph-default-setup-controller-close','#rwph-layout-theme-close','#rwph-licence-info-close',
-      '#rwph-logo-picker-close','#rwph-mm-close','.rw-pay-all-close','.pay-all-close','.rwph-mini-close','.rwph-clean-close-v1491'
-    ].join(',');
-    panel.querySelectorAll(selectors).forEach((close) => {
-      if (!(close instanceof HTMLElement)) return;
-      close.style.setProperty('position','absolute','important');
-      close.style.setProperty('top','10px','important');
-      close.style.setProperty('right','10px','important');
-      close.style.setProperty('left','auto','important');
-      close.style.setProperty('bottom','auto','important');
-      close.style.setProperty('width','34px','important');
-      close.style.setProperty('height','34px','important');
-      close.style.setProperty('min-width','34px','important');
-      close.style.setProperty('min-height','34px','important');
-      close.style.setProperty('max-width','34px','important');
-      close.style.setProperty('max-height','34px','important');
-      close.style.setProperty('padding','0','important');
-      close.style.setProperty('margin','0','important');
-      close.style.setProperty('transform','none','important');
-      close.style.setProperty('scale','1','important');
-      close.style.setProperty('transition','filter .12s ease, background-color .12s ease, border-color .12s ease','important');
-      close.style.setProperty('box-sizing','border-box','important');
-      close.style.setProperty('z-index','130','important');
-    });
-  }
+  
 
-  function rwphDecorateCleanPanelV1491(panel, handleSelector = "") {
-    if (!panel || !panel.querySelector) return;
-    panel.classList.add("rwph-clean-panel-v1491");
-    const headerSelectors = [
-      handleSelector,
-      ".rw-head",
-      ".rw-pay-all-head",
-      "#rwph-payment-helper-title",
-      ".rwph-floating-panel-head",
-      ".rwph-panel-head",
-      ".rwph-saved-reports-head",
-      ".rwph-results-loading-head"
-    ].filter(Boolean).join(",");
-    const head = panel.querySelector(headerSelectors);
-    if (head) {
-      head.classList.add("rwph-clean-panel-head-v1491");
-      let close = head.querySelector('[aria-label*="close" i], [title*="close" i], .rw-pay-all-close, #rw-close, #rwph-close-helper, #rwph-saved-reports-close');
-      if (!close) {
-        close = Array.from(head.querySelectorAll("button,a")).find((el) => String(el.textContent || "").trim() === "×") || null;
-      }
-      if (close) close.classList.add("rwph-clean-close-v1491");
-
-      const allowFitControl = panel.id === "rw-results-panel" || panel.classList.contains("rw-results-panel") || panel.classList.contains("rwph-results-loading-panel");
-      if (!allowFitControl) {
-        head.querySelectorAll(".rwph-fit-control-v1491").forEach((el) => el.remove());
-      } else if (!head.querySelector(".rwph-fit-control-v1491")) {
-        const fit = document.createElement("button");
-        fit.type = "button";
-        fit.className = "rwph-fit-control-v1491 secondary";
-        fit.setAttribute("aria-label", "Fit panel to screen");
-        fit.title = "Fit panel to screen";
-        fit.textContent = "⛶";
-        fit.addEventListener("click", (ev) => {
-          ev.preventDefault?.();
-          ev.stopPropagation?.();
-          rwphFitPanelToViewportV1491(panel);
-        });
-        if (close?.parentNode === head) head.insertBefore(fit, close);
-        else head.appendChild(fit);
-      }
-    }
-    panel.querySelectorAll(":scope > .rw-resize-handle").forEach((h) => h.classList.add("rwph-clean-resize-v1491"));
-    rwphFreezeCloseControlsV1506(panel);
-  }
+  
 
   function rwphInstallWizardFitCssV1501() {
     try {
@@ -18054,6 +17212,7 @@
   try { rwphApplyPanelThemeChoice(); } catch(e) {console.warn("RWPH theme choice:",e);}
   try { rwphEnsureMainUiCssV1527(); } catch(e) {console.warn("RWPH main UI CSS:",e);}
   try { rwphApplyLogoChoice(); } catch(e) {console.warn("RWPH logo choice:",e);}
+  rwphInstallContentSizeV1656();
   rwphInstallWizardFitCssV1501();
   rwphEnsureCalculationPanelStylesV1509();
   rwphInstallThreeColourThemeObserverV1529();

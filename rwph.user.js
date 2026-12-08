@@ -2,7 +2,7 @@
 // @name         Ranked War Payout Helper
 // @namespace    RankedWarPayoutHelper
 // @author       Evil_Panda_420
-// @version      1.1.653
+// @version      1.1.656
 // @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
@@ -582,6 +582,8 @@
         right:auto!important;bottom:auto!important;margin:0!important;
       }
       #rwph-logo-picker-panel .rwph-logo-picker-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;}
+      #rwph-logo-picker-panel .rwph-logo-picker-option{padding:6px!important;gap:0!important;align-items:center!important;justify-content:center!important;}
+      #rwph-logo-picker-panel .rwph-logo-picker-option img{width:100%!important;max-height:none!important;height:auto!important;object-fit:contain!important;aspect-ratio:5/2;}
       #rwph-logo-picker-panel .rwph-logo-picker-option{display:flex;flex-direction:column;gap:8px;text-align:left;padding:10px 10px 12px;min-height:0;}
       #rwph-logo-picker-panel .rwph-logo-picker-option img{display:block;width:100%;height:auto;max-height:96px;object-fit:contain;border-radius:0;background:transparent!important;}
       #rwph-logo-picker-panel .rwph-logo-picker-option .rwph-logo-picker-name{display:block;font-weight:950;font-size:13px;line-height:1.25;}
@@ -2615,6 +2617,77 @@
     }
   }
 
+
+  // v1.1.656 — consistent content-only scaling for all four editions.
+  // Scale the existing direct child content sections, not the outer panel
+  // geometry. Skip nested panel roots to avoid multiplying zoom twice.
+  const RWPH_CONTENT_SIZE_TARGETS_V1656 = [
+    '#rw-payout-helper','#rwph-sidebar-workspace','#rwph-logo-picker-panel',
+    '#rwph-layout-theme-panel','#rwph-licence-info-panel','#rwph-xanax-send-status',
+    '#rw-pay-all-panel','#rwph-results-panel','#rwph-results-loading-panel',
+    '#rwph-member-management-panel','.rwph-floating-panel',
+    '.rwph-calculation-settings-panel','.rw-results-panel',
+    '.rwph-unified-layout-v1593','.rwph-inline-pane-649',
+    '.rwph-sidebar-docked-pane'
+  ].join(',');
+  let rwphContentSizeObserverV1656 = null;
+  let rwphContentSizeUpdateQueuedV1656 = false;
+  function rwphInstallContentSizeCssV1656(){
+    if(document.getElementById('rwph-content-size-css-v1656'))return;
+    const style=document.createElement('style');style.id='rwph-content-size-css-v1656';
+    style.textContent=`
+      body .rwph-content-size-root-v1656 > :not(style):not(script):not(.rw-resize-handle):not(.rwph-inline-1651-back-to-main){
+        zoom:var(--rwph-ui-scale,1)!important;
+      }
+      /* Keep the panel itself fixed to its Torn inline slot or saved floating
+         window position; scaling applies to the actual content and controls. */
+      #rwph-inline-slot > .rwph-content-size-root-v1656{zoom:1!important;}
+    `;
+    (document.head||document.documentElement).appendChild(style);
+  }
+  function rwphApplyContentSizeToOpenPanelsV1656(nextPercent=null){
+    rwphInstallContentSizeCssV1656();
+    const raw=Number(nextPercent);
+    const percent=Number.isFinite(raw)&&nextPercent!==null ? raw : rwphContentSizePercentV1597();
+    const factor=Math.max(0.75,Math.min(1.35,percent/100));
+    const panels=[...document.querySelectorAll(RWPH_CONTENT_SIZE_TARGETS_V1656)];
+    // Walk in DOM order: ancestor before descendant, so nested sidebar panes
+    // inherit a single scale rather than applying two zoom multipliers.
+    for(const panel of panels){
+      if(!(panel instanceof HTMLElement)||!panel.isConnected)continue;
+      if(panel.parentElement?.closest('.rwph-content-size-root-v1656')){
+        panel.classList.remove('rwph-content-size-root-v1656');
+        panel.style.removeProperty('--rwph-ui-scale');
+        continue;
+      }
+      panel.classList.add('rwph-content-size-root-v1656');
+      panel.style.setProperty('--rwph-ui-scale',factor.toFixed(4),'important');
+      panel.dataset.rwphUiScale=factor.toFixed(4);
+    }
+    return factor;
+  }
+  function rwphInstallContentSizeV1656(){
+    rwphApplyContentSizeToOpenPanelsV1656();
+    // Inline already mounts every opened panel through rwphInline649Activate,
+    // which calls rwphApplyUnifiedPanelContentScaleV1594. A second observer
+    // competes with Sidebar's close/docking observer and could reopen panels.
+    if(typeof rwphInline649Activate==='function')return;
+    if(rwphContentSizeObserverV1656||!document.documentElement)return;
+    rwphContentSizeObserverV1656=new MutationObserver(records=>{
+      const added=records.some(r=>r.type==='childList' && [...r.addedNodes].some(node=>{
+        if(!(node instanceof HTMLElement))return false;
+        if(node.matches(RWPH_CONTENT_SIZE_TARGETS_V1656))return true;
+        // Wrappers containing new panels (e.g. Torn route changes).
+        if(!node.children.length)return false;
+        return !!node.querySelector(RWPH_CONTENT_SIZE_TARGETS_V1656);
+      }));
+      if(!added||rwphContentSizeUpdateQueuedV1656)return;
+      rwphContentSizeUpdateQueuedV1656=true;
+      setTimeout(()=>{rwphContentSizeUpdateQueuedV1656=false;rwphApplyContentSizeToOpenPanelsV1656();},25);
+    });
+    rwphContentSizeObserverV1656.observe(document.documentElement,{childList:true,subtree:true});
+  }
+
   function rwphContentSizePercentV1597() {
     const requested = Number(GM_getValue(RWPH_CONTENT_SIZE_KEY_V1597, 100));
     const safe = Number.isFinite(requested) ? requested : 100;
@@ -2626,9 +2699,7 @@
     const percent = Math.max(RWPH_CONTENT_SIZE_MIN_V1597,
       Math.min(RWPH_CONTENT_SIZE_MAX_V1597, Math.round((Number.isFinite(amount) ? amount : 100) / 5) * 5));
     GM_setValue(RWPH_CONTENT_SIZE_KEY_V1597, percent);
-    document.querySelectorAll('.rwph-unified-layout-v1593').forEach((panel) => {
-      if (panel instanceof HTMLElement) rwphApplyUnifiedPanelContentScaleV1594(panel);
-    });
+    rwphApplyContentSizeToOpenPanelsV1656(percent);
     document.querySelectorAll('#rwph-user-content-size-value').forEach((el) => {
       el.textContent = `${percent}%`;
     });
@@ -4550,9 +4621,9 @@
       `<option value="${esc(themeKey)}" ${themeKey === key ? "selected" : ""}>${esc(theme.label || themeKey)}</option>`
     ).join("");
     const colourFields = [
-      ["base", "PANELS / CARDS / ROWS / INPUTS", "Controls panel bodies, cards, rows, title bars, scroll areas, inputs and selects. RWPH automatically derives subtle depth from this one colour."],
-      ["text", "ALL TEXT", "Controls normal text, labels, values and muted text derived from this colour."],
-      ["outline", "ALL OUTLINES / BORDERS / ACCENTS", "Controls borders, outlines, highlights and the main RWPH accent colour."],
+      ["base", "PANELS / CARDS / ROWS / INPUTS"],
+      ["text", "ALL TEXT"],
+      ["outline", "ALL OUTLINES / BORDERS / ACCENTS"],
     ];
 
     const panel = document.createElement("div");
@@ -4599,7 +4670,7 @@
         </div>
 
         <div class="rwph-theme-master-grid">
-          ${colourFields.map(([prop, label, help]) => `
+          ${colourFields.map(([prop, label]) => `
             <div class="rw-card rwph-theme-master-field" data-rwph-theme-field="${prop}">
               <label>${esc(label)}</label>
               <div class="rwph-theme-master-controls">
@@ -4607,7 +4678,6 @@
                 <input type="text" data-rwph-theme-hex="${prop}" value="${esc(activeMaster[prop].toUpperCase())}" inputmode="text" spellcheck="false" aria-label="${esc(label)} hex colour">
                 <span data-rwph-theme-swatch="${prop}" class="rwph-theme-master-swatch" style="background:${esc(activeMaster[prop])};"></span>
               </div>
-              <small class="rw-muted">${esc(help)}</small>
             </div>`).join("")}
         </div>
 
@@ -4756,10 +4826,8 @@
       font-family: Inter, Segoe UI, Arial, sans-serif;
     `;
     const optionsHtml = Object.entries(RWPH_LOGO_PRESETS).map(([logoKey, asset]) => `
-      <button type="button" class="rwph-layout-theme-option rwph-logo-picker-option ${logoKey === key ? "primary" : "secondary"}" data-rwph-logo-choice="${logoKey}" aria-pressed="${logoKey === key ? "true" : "false"}">
+      <button type="button" class="rwph-layout-theme-option rwph-logo-picker-option ${logoKey === key ? "primary" : "secondary"}" data-rwph-logo-choice="${logoKey}" aria-label="${esc(asset.label)}" title="${esc(asset.label)}" aria-pressed="${logoKey === key ? "true" : "false"}">
         <img src="${asset.image}" alt="${esc(asset.label)} preview" loading="lazy">
-        <span class="rwph-logo-picker-name">${esc(asset.label)}</span>
-        <span class="rwph-logo-picker-note">${esc(asset.description)}</span>
       </button>
     `).join("");
     panel.innerHTML = `
@@ -4768,11 +4836,6 @@
         <button id="rwph-logo-picker-close" class="danger" type="button" title="Close" aria-label="Close" style="margin:0;">×</button>
       </div>
       <div class="rwph-floating-panel-body rwph-layout-theme-body" style="padding:14px;overflow-y:auto;overflow-x:hidden;flex:1 1 auto;min-height:0;">
-        <div class="rwph-logo-current-preview rw-card">
-          <b>Current logo:</b> <span id="rw-current-logo-label">${esc(current.label)}</span><br>
-          <span class="rw-muted">This switch updates the launcher logo and the RWPH logos shown through the main panels and floating panels. Launcher buttons display the full selected 2.5:1 logo.</span>
-          <img class="rwph-dynamic-logo-banner" src="${rwphCurrentLogoBannerUri()}" alt="Current RWPH logo preview">
-        </div>
         <div class="rwph-logo-picker-options">${optionsHtml}</div>
       </div>
     `;
@@ -5628,12 +5691,23 @@
           <div class="rw-card"><div class="rwph-stat-label">Days / Hours / Minutes remaining</div><div id="rwph-my-licence-remaining" class="rwph-stat-value">${esc(timeLeft)}</div></div>
           <div class="rw-card"><div class="rwph-stat-label">Expiry date / time</div><div id="rwph-my-licence-expiry" class="rwph-stat-value">${esc(expiresText)}</div></div>
           <div class="rw-card"><div class="rwph-stat-label">New licence rates</div><div class="rwph-stat-value">Faction: 1 Xanax / 10 days (no discounts); Alliance: 1 Xanax per faction / 10 days, 1 Xanax off per added faction / 30 days (1.5× at 360+ days)</div></div>
+          <div class="rw-card"><div class="rwph-stat-label">Licence action</div>
+            <button id="rwph-licence-info-buy-extend" type="button" class="primary" data-rwph-licence-mode="${valid ? 'extend' : 'unlock'}" style="width:100%;min-height:36px;margin-top:5px;">${valid ? 'Extend Licence' : 'Buy Licence'}</button>
+          </div>
         </div>
         <div id="rwph-my-licence-factions" class="rwph-my-licence-factions" aria-live="polite"><div class="rw-card">Loading verified faction/member access...</div></div>
       </div>
     `;
     document.body.appendChild(panel);
     rwphLoadOwnLicenceDetails(panel, info);
+    panel.querySelector('#rwph-licence-info-buy-extend')?.addEventListener('click', (event)=>{
+      const button=event.currentTarget;
+      if(button.dataset.rwphBusy==='1')return;
+      const mode=button.dataset.rwphLicenceMode==='extend'?'extend':'unlock';
+      button.dataset.rwphBusy='1';
+      const success=rwphOpenPaymentHelperSelectionFirst(mode,document.getElementById('rw-status')||null);
+      if(!success){button.dataset.rwphBusy='0';button.disabled=false;}
+    });
     panel.querySelector("#rwph-licence-info-close")?.addEventListener("click", rwphCloseLicenceInfoPanel);
     rwphEnablePanelMoveResize(panel, ".rwph-panel-head");
   }
@@ -5659,11 +5733,15 @@
       const data = await apiPost('/api/paywall/my-licence-details', { userKey: key });
       if (!panel.isConnected) return;
       if (!data.valid) {
+        const action=panel.querySelector('#rwph-licence-info-buy-extend');
+        if(action){action.dataset.rwphLicenceMode='unlock';action.textContent='Buy Licence';}
         if (type) type.textContent = 'No active licence';
         if (remaining) remaining.textContent = 'Expired';
         host.innerHTML = '<div class="rw-card">No active Faction or Alliance Licence covers your current faction.</div>';
         return;
       }
+      const action=panel.querySelector('#rwph-licence-info-buy-extend');
+      if(action){action.dataset.rwphLicenceMode='extend';action.textContent='Extend Licence';}
       if (type) type.textContent = (data.licenceMode === 'alliance' ? 'Alliance Licence' : 'Faction Licence') + ' · Active';
       if (expiry) expiry.textContent = formatUnixDate(data.expiresAt);
       if (remaining) remaining.textContent = rwphLicenceTimeToMinute(data.expiresAt);
@@ -12860,6 +12938,7 @@
     const factor = rwphContentSizePercentV1597() / 100;
     panel.style.setProperty("--rwph-ui-scale", factor.toFixed(4), "important");
     panel.dataset.rwphUiScale = factor.toFixed(4);
+    rwphApplyContentSizeToOpenPanelsV1656();
     return factor;
   }
 
@@ -15955,6 +16034,7 @@
   rwphApplyPanelThemeChoice();
   rwphEnsureMainUiCssV1527();
   rwphApplyLogoChoice();
+  rwphInstallContentSizeV1656();
   rwphInstallWizardFitCssV1501();
   rwphEnsureCalculationPanelStylesV1509();
   rwphInstallThreeColourThemeObserverV1529();
