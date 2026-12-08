@@ -2,11 +2,10 @@
 // @name         Ranked War Payout Helper — Inline UI
 // @namespace    RankedWarPayoutHelper.InlineUI
 // @author       Evil_Panda_420
-// @version      1.1.648
-// @description  Inline Torn page panels: stable inline workspace, full inline Results and payment wizards, no floating panel geometry.
+// @version      1.1.649
+// @description  Server-side locked Torn ranked-war payout helper using its standalone Cloudflare Worker + Aiven MySQL backend.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
-// @match        https://torn.com/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -18,381 +17,186 @@
 
 (function () {
   "use strict";
-  // RWPH INLINE EDITION: rendering only. Calculation, licensing and payment
-  // handlers remain the existing RWPH code. No personal/admin geometry state.
-  const RWPH_INLINE_EDITION = true;
-  const RWPH_INLINE_SIDEBAR = false;
-  const rwphInlineState = { active:null, slot:null, history:[], observer:null, scheduled:false, anchorRef:null, anchorMode:'', anchorAfter:true, anchorCheckedAt:0 };
-  const RWPH_INLINE_NORMAL_PANELS = new Set([
-    'rw-payout-helper','rwph-basic-calculations-panel','rwph-advanced-calculations-panel',
-    'rwph-results-loading-panel','rwph-results-panel','rwph-newsletter-panel',
-    'rwph-newsletter-member-stats-panel','rwph-member-management-panel',
-    'rwph-saved-reports-panel','rwph-layout-theme-panel','rwph-logo-picker-panel',
-    'rwph-licence-info-panel','rwph-xanax-send-status','rw-pay-all-panel',
-    'rw-wrong-payment-panel'
+  // v1.1.649 — Torn native-flow renderer; original licensing and calculations stay untouched.
+  const RWPH_INLINE_649 = true;
+  const RWPH_INLINE_SIDEBAR_649 = false;
+  const rwphInline649 = {slot:null,active:null,items:new Set(),queued:false,observer:null,anchor:null,mode:null};
+  const rwphInline649Known = new Set([
+    'rw-payout-helper','rwph-sidebar-workspace','rwph-results-loading-panel','rwph-results-panel',
+    'rw-results-panel','rw-pay-all-panel','rwph-xanax-send-status','rwph-member-management-panel',
+    'rwph-newsletter-panel','rwph-newsletter-member-stats-panel','rwph-saved-reports-panel',
+    'rwph-licence-info-panel','rwph-layout-theme-panel','rwph-logo-picker-panel',
+    'rwph-basic-calculations-panel','rwph-advanced-calculations-panel','rw-wrong-payment-panel'
   ]);
-  function rwphInlineIsWizard(el) {
-    return el?.id === 'rwph-xanax-send-status' || el?.id === 'rw-pay-all-panel';
+  function rwphInline649Root() {
+    return document.querySelector('#mainContainer')||document.querySelector('[class*="content-wrapper"]')||
+      document.querySelector('main')||document.querySelector('#content')||document.body;
   }
-  function rwphInlineEligible(el) {
-    if (!(el instanceof HTMLElement) || !el.isConnected || el.hidden) return false;
-    if (el.dataset.rwphDefaultSetupPreview === '1') return false;
-    if (RWPH_INLINE_SIDEBAR) return el.id === 'rwph-sidebar-workspace' || rwphInlineIsWizard(el) || el.id === 'rw-wrong-payment-panel';
-    if (!RWPH_INLINE_NORMAL_PANELS.has(el.id)) return false;
-    // Do not extract the legacy embedded results panel from its live Main form.
-    if (el.closest('#rw-payout-helper') && el.id !== 'rw-payout-helper') return false;
-    return true;
-  }
-  function rwphInlinePlaceAfter(el, reference) {
-    if (!reference?.parentNode || reference.contains(el)) return false;
-    if (reference.nextSibling === el && el.parentNode === reference.parentNode) return true;
-    reference.parentNode.insertBefore(el, reference.nextSibling);
-    return true;
-  }
-  function rwphInlineText(el) {
-    return String(el?.textContent || '').replace(/\s+/g,' ').trim().toLowerCase();
-  }
-  function rwphInlineRoot() {
-    return document.querySelector('#mainContainer') || document.querySelector('[class*="content-wrapper"]') ||
-      document.querySelector('main') || document.querySelector('#content') || document.body;
-  }
-  // The screenshots' red lines are just below the Faction icon menu, and on
-  // Items just above "Your items" / below Quick Items Loadout.
-  function rwphInlineFactionAnchor() {
-    const root = rwphInlineRoot();
-    const items = Array.from(root.querySelectorAll('nav,[role="tablist"],ul,div,section'));
-    let best = null, scoreMax = -1;
-    for (const item of items) {
-      if (item.id === 'rwph-inline-slot' || item.closest('#rwph-inline-slot')) continue;
-      const r = item.getBoundingClientRect();
-      if (!r.width || r.width < 160 || r.height < 34 || r.height > 170 || r.bottom < 0) continue;
-      const labelled=Array.from(item.querySelectorAll('button,a,li,[role="tab"]')).slice(0,32);
-      const text = (labelled.length ? labelled.map(rwphInlineText).join(' ') : rwphInlineText(item));
-      let matches = 0;
-      for (const label of ['faction','info','territory','rank','crimes','upgrades','armory','controls'])
-        if (new RegExp('\\b' + label + '\\b').test(text)) matches++;
-      if (matches < 4) continue;
-      // Prefer the 8-button strip itself, not an enclosing entire page.
-      const score = matches * 20 - Math.abs(r.height - 82) / 3 - Math.abs(r.width - 780) / 200;
-      if (score > scoreMax) { best = item; scoreMax = score; }
-    }
-    if (best) return {ref:best, after:true};
-    // Modern Torn selectors are preferred if its icon tabs are still loading.
-    const nav = root.querySelector('[class*="factionTabs"],[class*="faction-tabs"],[class*="factionMenu"],[class*="faction-menu"]');
-    if (nav && !nav.closest('#rwph-inline-slot')) return {ref:nav,after:true};
-    return null;
-  }
-  function rwphInlineItemsAnchor() {
-    const root=rwphInlineRoot();
-    // Prefer the "Your items - Drugs" heading shown immediately under the
-    // requested red line, placing the wizard just before that list.
-    const headings=Array.from(root.querySelectorAll('h1,h2,h3,h4,[class*="title"],[class*="heading"]'));
-    for (const node of headings) {
-      if (node.closest('#rwph-inline-slot'))continue;
-      const text=rwphInlineText(node);
-      if (!text.startsWith('your items') || text.length>110)continue;
-      const parent=node.closest('section,article,[class*="items"],div')||node;
-      return {ref:parent,after:false};
-    }
-    // Alternative Torn layouts: under the Quick Items Loadout block.
-    const loadouts=Array.from(root.querySelectorAll('[class*="loadout" i],[class*="quickItem" i]'));
-    let best=null,bottom=-1;
-    for(const node of loadouts){
-      if(node.closest('#rwph-inline-slot'))continue;
+  function rwphInline649FactionAnchor(root){
+    if(!root)return null;
+    const nodes=Array.from(root.querySelectorAll('nav,[role="tablist"],ul,section,div'));
+    let best=null,score=-Infinity;
+    for(const node of nodes){
+      if(node.id==='rwph-inline-slot'||node.closest('#rwph-inline-slot'))continue;
       const r=node.getBoundingClientRect();
-      if(r.width>200 && r.height>35 && r.height<650 && r.bottom>bottom){best=node;bottom=r.bottom;}
+      if(r.width<180||r.height<34||r.height>160)continue;
+      const labels=Array.from(node.querySelectorAll('button,a,[role="tab"],li')).slice(0,35).map(x=>x.textContent.trim().toLowerCase());
+      if(labels.length<5)continue;
+      let matches=0;for(const word of ['faction','info','territory','rank','crimes','upgrades','armory','controls']){
+        if(labels.some(x=>x===word||x.startsWith(word+' ')))matches++;
+      }
+      if(matches<5)continue;
+      const weight=matches*100-Math.abs(r.height-82)*2-Math.abs(r.width-790)/50;
+      if(weight>score){best=node;score=weight;}
     }
-    if(best)return {ref:best,after:true};
-    return null;
+    if(best)return best;
+    return root.querySelector('[class*="factionTabs"],[class*="faction-tabs"],[class*="factionMenu"],[class*="faction-menu"]');
   }
-  function rwphInlineFindAnchor(mode) {
-    if(mode==='items')return rwphInlineItemsAnchor();
-    return rwphInlineFactionAnchor();
+  function rwphInline649ItemsAnchor(root){
+    if(!root)return null;
+    for(const el of root.querySelectorAll('h1,h2,h3,h4,[class*="title"],[class*="heading"]')){
+      if(el.closest('#rwph-inline-slot'))continue;
+      const v=String(el.textContent||'').trim().toLowerCase();
+      if(v.startsWith('your items')&&v.length<110){
+        const p=el.closest('[class*="items"],section,article')||el.parentElement||el;
+        return {target:p,before:true};
+      }
+    }
+    const loadout=Array.from(root.querySelectorAll('[class*="loadout" i],[class*="quickItem" i]'))
+      .filter(el=>{const r=el.getBoundingClientRect();return r.width>150&&r.height>40&&r.height<650;})
+      .sort((a,b)=>b.getBoundingClientRect().bottom-a.getBoundingClientRect().bottom)[0];
+    return loadout?{target:loadout,before:false}:null;
   }
-  function rwphInlineMode(panel) {
+  function rwphInline649Where(panel){
     if(panel?.id==='rwph-xanax-send-status')return 'items';
     if(panel?.id==='rw-pay-all-panel')return 'controls';
     return 'faction';
   }
-  function rwphInlineEnsureSlot(mode='faction') {
+  function rwphInline649Slot(mode='faction'){
     if(!document.body)return null;
-    const slotId='rwph-inline-slot';
-    // Keep the actual DOM node across Torn's AJAX/React replacements. A disconnected
-    // slot still owns its live RWPH panel and event listeners. querySelector alone
-    // would lose it and turn a routine page update into an empty workspace.
-    let slot=rwphInlineState.slot;
-    if(!slot || slot.ownerDocument!==document){
-      slot=document.getElementById(slotId);
-      if(!slot){slot=document.createElement('section');slot.id=slotId;slot.setAttribute('aria-label','RWPH inline workspace');}
-      rwphInlineState.slot=slot;
+    let host=rwphInline649.slot;
+    if(!host || host.ownerDocument!==document){
+      host=document.getElementById('rwph-inline-slot')||document.createElement('section');
+      host.id='rwph-inline-slot';host.setAttribute('aria-label','RWPH workspace');
+      rwphInline649.slot=host;
     }
-    if(!slot.isConnected){rwphInlineState.anchorRef=null;rwphInlineState.anchorCheckedAt=0;}
-    slot.dataset.rwphInlineMode=mode;
-    if (slot.isConnected && rwphInlineState.anchorRef?.isConnected && rwphInlineState.anchorMode===mode) {
-      const nextToAnchor=rwphInlineState.anchorAfter
-        ? slot.previousElementSibling===rwphInlineState.anchorRef
-        : slot.nextElementSibling===rwphInlineState.anchorRef;
-      if(nextToAnchor)return slot;
+    host.dataset.rwphInlineMode=mode;
+    // Avoid repeatedly scanning/remeasuring Torn's entire faction DOM for every
+    // member row or observer callback. A valid adjacent native anchor is stable.
+    const cached=rwphInline649.anchor;
+    if(host.isConnected && rwphInline649.mode===mode && cached?.isConnected){
+      const adjacent=mode==='items' ? (host.nextElementSibling===cached || host.previousElementSibling===cached)
+        : host.previousElementSibling===cached;
+      const r=cached.getBoundingClientRect();
+      if(adjacent && r.width>0 && r.height>0)return host;
     }
-    // New page mutations can be frequent. Do not remeasure thousands of Torn
-    // elements every time a payout row or API status changes.
-    const now=Date.now();
-    if(slot.isConnected && !rwphInlineState.anchorRef && rwphInlineState.anchorMode===mode
-      && now-rwphInlineState.anchorCheckedAt<700)return slot;
-    const anchor=rwphInlineFindAnchor(mode);
-    rwphInlineState.anchorRef=anchor?.ref||null;
-    rwphInlineState.anchorMode=mode;
-    rwphInlineState.anchorAfter=!!anchor?.after;
-    rwphInlineState.anchorCheckedAt=now;
-    if(anchor?.ref?.parentNode){
-      if(anchor.after)rwphInlinePlaceAfter(slot,anchor.ref);
-      else if(slot.parentNode!==anchor.ref.parentNode || slot.nextSibling!==anchor.ref)
-        anchor.ref.parentNode.insertBefore(slot,anchor.ref);
-    }else if(!slot.isConnected){
-      // Stay within Torn's main content, never overlay the viewport.
-      const root=rwphInlineRoot();
-      if(root?.firstChild)root.insertBefore(slot,root.firstChild);
-      else (root||document.body).appendChild(slot);
+    const root=rwphInline649Root();
+    const anchor=mode==='items'?rwphInline649ItemsAnchor(root):({target:rwphInline649FactionAnchor(root),before:false});
+    const parent=anchor?.target?.parentNode;
+    if(parent && !host.contains(anchor.target)){
+      const desired=anchor.before?anchor.target:anchor.target.nextSibling;
+      const adjacent=anchor.before?host.nextElementSibling===anchor.target:host.previousElementSibling===anchor.target;
+      if(host.parentNode!==parent||!adjacent)parent.insertBefore(host,desired);
+    }else if(!host.isConnected){
+      if(root&&root!==document.body)root.insertBefore(host,root.firstChild);
+      else document.body.insertBefore(host,document.body.firstChild);
     }
-    return slot;
+    rwphInline649.anchor=anchor?.target||null;rwphInline649.mode=mode;
+    return host;
   }
-  function rwphInlineNormalize(panel) {
+  function rwphInline649StylePanel(panel){
     if(!panel)return;
-    panel.classList.add('rwph-inline-pane');
-    panel.classList.add('rwph-unified-layout-v1593');
+    panel.classList.add('rwph-inline-pane-649','rwph-unified-layout-v1593');
     panel.dataset.rwphInlinePane='1';
-    rwphInstallWidthDrivenPanelStylesV1596();
-    rwphMarkWidthDrivenPanelPartsV1596(panel);
-    rwphApplyUnifiedPanelContentScaleV1594(panel);
-    for(const key of ['position','left','top','right','bottom','width','max-width','height','max-height','min-height','transform','margin','inset']) {
-      const value={position:'relative',left:'auto',top:'auto',right:'auto',bottom:'auto',width:'100%',
-        'max-width':'100%',height:'auto','max-height':'none','min-height':'0px',transform:'none',margin:'0',inset:'auto'}[key];
-      panel.style.setProperty(key,value,'important');
-    }
-    panel.style.setProperty('box-sizing','border-box','important');
-    panel.style.setProperty('overflow','visible','important');
+    // Existing fixed/absolute geometry is cleared before first connection.
+    const css={position:'relative',left:'auto',right:'auto',top:'auto',bottom:'auto',inset:'auto',
+      width:'100%',maxWidth:'100%',minWidth:'0',height:'auto',maxHeight:'none',minHeight:'0',
+      margin:'0',transform:'none',overflow:'visible',boxSizing:'border-box',zIndex:'2'};
+    Object.entries(css).forEach(([key,value])=>panel.style.setProperty(key.replace(/[A-Z]/g,x=>'-'+x.toLowerCase()),value,'important'));
     panel.querySelectorAll(':scope > .rw-resize-handle,:scope > .rwph-sidebar-resize,:scope > [data-rwph-sidebar-resize]')
-      .forEach(handle=>handle.remove());
+      .forEach(el=>el.remove());
   }
-  function rwphInlineActivate(panel) {
-    if(!panel)return;
-    const previous=rwphInlineState.active;
-    if(previous && previous!==panel && previous.isConnected){
-      rwphInlineState.history.push(previous);
-      if(rwphInlineState.history.length>15)rwphInlineState.history.shift();
-    }
-    const slot=rwphInlineEnsureSlot(rwphInlineMode(panel));
-    if(!slot || !slot.isConnected)return;
-    Array.from(slot.children).forEach(child=>{
-      if(child===panel)return;
-      if(!child.dataset?.rwphInlinePane)return;
-      child.style.setProperty('display','none','important');
-      child.setAttribute('aria-hidden','true');
-    });
+  function rwphInline649Activate(panel){
+    if(!panel)return false;
+    const slot=rwphInline649Slot(rwphInline649Where(panel));if(!slot)return false;
+    rwphInline649StylePanel(panel);
     if(panel.parentNode!==slot)slot.appendChild(panel);
-    rwphInlineNormalize(panel);
-    if(!panel.dataset.rwphInlineDisplay){
-      let visible='';try{visible=getComputedStyle(panel).display}catch(_){}
-      panel.dataset.rwphInlineDisplay=(visible && visible!=='none')?visible:(panel.id==='rwph-sidebar-workspace'?'grid':'flex');
+    try{rwphApplyUnifiedPanelContentScaleV1594(panel);}catch(_){}
+    if(panel.hidden){panel.hidden=false;panel.removeAttribute('hidden');}
+    for(const child of Array.from(slot.children)){
+      if(child.dataset.rwphInlinePane!=='1'||child===panel)continue;
+      child.style.setProperty('display','none','important');child.dataset.rwphInlineInactive='1';
+      child.setAttribute('aria-hidden','true');
     }
-    panel.style.setProperty('display',panel.dataset.rwphInlineDisplay,'important');
-    panel.removeAttribute('aria-hidden');
-    rwphInlineState.active=panel;
-    if(panel!==document.getElementById('rw-payout-helper') && !rwphInlineIsWizard(panel) && panel.id!=='rwph-sidebar-workspace')
-      rwphInlineAddBackButton(panel);
-    // Inline placement should not automatically scroll Torn's native header off-screen.
-  }
-  function rwphInlineAddBackButton(panel){
-    if(panel.querySelector(':scope > .rwph-inline-back'))return;
-    const back=document.createElement('button');
-    back.type='button';back.className='rwph-inline-back secondary';
-    back.textContent='← Previous RWPH panel';
-    back.style.cssText='display:block;width:100%;min-height:34px;margin:0 0 8px!important;';
-    back.addEventListener('click',()=>{
-      const previous=rwphInlineState.history.reverse().find(p=>p?.isConnected && p!==panel);
-      rwphInlineState.history=[];
-      if(previous)rwphInlineActivate(previous);
-      else if(RWPH_INLINE_SIDEBAR){const shell=document.getElementById('rwph-sidebar-workspace');if(shell)rwphInlineActivate(shell);}
-      else {const main=document.getElementById('rw-payout-helper');if(main)rwphInlineActivate(main);else void createPanel();}
-    });
-    panel.insertBefore(back,panel.firstChild);
-  }
-  function rwphInlineHandlePanel(panel) {
-    if(!rwphInlineEligible(panel))return false;
-    if(panel.dataset.rwphInlineMounted==='1')return true;
-    panel.dataset.rwphInlineMounted='1';
-    rwphInlineActivate(panel);
+    panel.dataset.rwphInlineInactive='0';panel.removeAttribute('aria-hidden');
+    panel.style.setProperty('display',panel.id==='rwph-sidebar-workspace'?'grid':'flex','important');
+    rwphInline649.items.add(panel);rwphInline649.active=panel;
     return true;
   }
-  function rwphInlineFlush(){
-    if(!document.body)return;
-    // Restore the retained slot *before* searching the connected document.
-    // If Torn removed its parent during a load, the whole RWPH panel is still
-    // inside the detached slot and must not be treated as manually closed.
-    let active=rwphInlineState.active;
-    let slot=rwphInlineState.slot;
-    if(slot && !slot.isConnected && active && slot.contains(active)){
-      rwphInlineEnsureSlot(rwphInlineMode(active));
+  function rwphInline649Mount(panel,{activate=true}={}){
+    if(!panel)return null;
+    if(activate)rwphInline649Activate(panel);
+    else{
+      const slot=rwphInline649Slot();rwphInline649StylePanel(panel);
+      if(slot && panel.parentNode!==slot)slot.appendChild(panel);
+      panel.hidden=true;panel.style.setProperty('display','none','important');
+      rwphInline649.items.add(panel);
     }
-    const ids=RWPH_INLINE_SIDEBAR
-      ? ['rwph-sidebar-workspace','rwph-xanax-send-status','rw-pay-all-panel','rw-wrong-payment-panel']
-      : Array.from(RWPH_INLINE_NORMAL_PANELS);
-    for(const id of ids){const panel=document.getElementById(id);if(panel)rwphInlineHandlePanel(panel);}
-    active=rwphInlineState.active;
-    slot=rwphInlineState.slot;
-    if(active && !active.isConnected){
-      if(slot?.contains(active)){
-        // A Torn re-render detached the host. Never clear active/history here.
-        rwphInlineEnsureSlot(rwphInlineMode(active));
-      }else{
-        // RWPH intentionally removed its panel; keep the inline host visible
-        // while a replacement/loading panel is being created.
-        rwphInlineState.active=null;
-        const prior=rwphInlineState.history.reverse().find(el=>el?.isConnected);
-        rwphInlineState.history=[];
-        if(prior)rwphInlineActivate(prior);
-      }
-    }
-    active=rwphInlineState.active;
-    if(active && active.dataset.rwphInlinePane==='1'){
-      rwphInlineEnsureSlot(rwphInlineMode(active));
-      if(active.isConnected && !active.hidden && active.style.display==='none'){
-        // RWPH's asynchronous status refresh may overwrite display temporarily.
-        active.style.setProperty('display',active.dataset.rwphInlineDisplay||'flex','important');
-      }
-    }
-    slot=rwphInlineState.slot;
+    return panel;
+  }
+  function rwphInline649LegacyResults(main){
+    const legacy=main?.querySelector('#rw-results-panel');
+    if(legacy)rwphInline649Mount(legacy,{activate:false});
+  }
+  function rwphInline649Sync(){
+    const active=rwphInline649.active;
+    if(!active || !document.body)return;
+    const slot=rwphInline649Slot(rwphInline649Where(active));
     if(!slot)return;
-    const panes=Array.from(slot.children).filter(el=>el.dataset?.rwphInlinePane==='1');
-    const visible=panes.some(el=>el===rwphInlineState.active && !el.hidden && el.style.display!=='none');
-    // Never hide a still-mounted host simply because Torn is loading data.
-    slot.hidden=!(visible || rwphInlineState.active || panes.length);
+    if(active.parentNode!==slot){slot.appendChild(active);rwphInline649StylePanel(active);}
+    if(active.dataset.rwphInlineInactive!=='1' && !active.hidden)active.style.setProperty('display',active.id==='rwph-sidebar-workspace'?'grid':'flex','important');
   }
-  function rwphInlineQueue(){
-    if(rwphInlineState.scheduled)return;
-    rwphInlineState.scheduled=true;
-    setTimeout(()=>{rwphInlineState.scheduled=false;try{rwphInlineFlush();}catch(e){console.warn('RWPH inline:',e);}},40);
-  }
-  function rwphInlineCss(){
-    if(document.getElementById('rwph-inline-css'))return;
-    const style=document.createElement('style');style.id='rwph-inline-css';
-    style.textContent=`
-      #rwph-inline-slot{display:block;position:relative;box-sizing:border-box;width:100%;max-width:100%;min-width:0;clear:both;margin:5px 0 14px;z-index:2;grid-column:1/-1;flex:1 1 100%;}
-      #rwph-inline-slot[hidden]{display:none!important;}
-      #rwph-inline-slot>.rwph-inline-message{display:block;box-sizing:border-box;width:100%;
-         margin:7px 0;padding:9px 12px;border:1px solid var(--rwph-theme-outline,#777);
-         border-radius:6px;background:var(--rwph-theme-panel,#262a31);color:inherit;
-         font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;}
-      #rwph-inline-slot>.rwph-inline-message[data-kind="error"]{border-left:4px solid #d65a59;}
-      #rwph-inline-slot>.rwph-inline-message[data-kind="warn"]{border-left:4px solid #e3b560;}
-      #rwph-inline-slot>.rwph-inline-pane{position:relative!important;box-sizing:border-box!important;min-width:0!important;max-width:100%!important;width:100%!important;height:auto!important;max-height:none!important;min-height:0!important;transform:none!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;float:none!important;overflow:visible!important;}
-      #rwph-inline-slot>.rwph-inline-pane[aria-hidden="true"]{display:none!important;}
-      #rwph-inline-slot .rw-resize-handle,#rwph-inline-slot [data-rwph-sidebar-resize],#rwph-inline-slot #rwph-sidebar-edge-resizer,
-      #rwph-inline-slot #rwph-sidebar-expand,#rwph-inline-slot #rwph-sidebar-minimize,
-      #rwph-inline-slot #rwph-sidebar-layout-reset,#rwph-inline-slot [data-rwph-sidebar-tab="adminsetup"],
-      #rwph-inline-slot #rw-admin-default-setup,#rwph-inline-slot #rw-restore-default-panel-positions,
-      #rwph-inline-slot #rw-move-launcher,#rwph-inline-slot #rw-move-launcher-admin,
-      #rwph-inline-slot .rwph-fit-control-v1491{display:none!important;}
-      #rwph-inline-slot .rw-body,#rwph-inline-slot .rwph-floating-panel-body,#rwph-inline-slot .rwph-saved-reports-body,
-      #rwph-inline-slot .rwph-mm-body,#rwph-inline-slot .rwph-newsletter-body,
-      #rwph-inline-slot .rwph-results-shell-body,#rwph-inline-slot .rwph-results-content-host-v1536,
-      #rwph-inline-slot #rwph-sidebar-content,#rwph-inline-slot #rwph-sidebar-layout{min-height:0!important;height:auto!important;max-height:none!important;overflow:visible!important;}
-      #rwph-inline-slot #rwph-sidebar-workspace{display:grid!important;grid-template-rows:auto auto!important;border-radius:10px!important;box-shadow:none!important;}
-      #rwph-inline-slot #rwph-sidebar-layout{display:grid!important;grid-template-columns:minmax(48px,var(--rwph-sidebar-effective-nav,190px)) minmax(0,1fr)!important;}
-      #rwph-inline-slot #rwph-sidebar-navigation{height:auto!important;max-height:none!important;}
-      #rwph-inline-slot #rwph-sidebar-content>.rwph-sidebar-docked-pane{min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;overflow:visible!important;}
-      #rwph-inline-slot #rw-results-panel{
-        position:relative!important;left:auto!important;top:auto!important;right:auto!important;bottom:auto!important;
-        width:100%!important;max-width:100%!important;height:auto!important;max-height:none!important;transform:none!important;
+  function rwphInline649Install(){
+    document.documentElement.classList.add('rwph-inline-edition-649');
+    if(!document.head){document.addEventListener('DOMContentLoaded',rwphInline649Install,{once:true});return;}
+    if(!document.getElementById('rwph-inline-css-649')){
+      const st=document.createElement('style');st.id='rwph-inline-css-649';
+      st.textContent=`
+        html.rwph-inline-edition-649 body > :is(#rw-payout-helper,#rwph-sidebar-workspace,#rwph-results-panel,#rwph-results-loading-panel,#rw-pay-all-panel,#rwph-xanax-send-status,.rwph-floating-panel){visibility:hidden!important;opacity:0!important;}
+        #rwph-inline-slot{position:relative!important;display:block;clear:both;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;margin:5px 0 12px!important;float:none!important;flex:1 1 100%!important;grid-column:1/-1;}
+        #rwph-inline-slot>.rwph-inline-pane-649{position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;inset:auto!important;float:none!important;transform:none!important;margin:0!important;width:100%!important;max-width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;max-height:none!important;box-sizing:border-box!important;overflow:visible!important;visibility:visible!important;opacity:1!important;z-index:2!important;}
+        #rwph-inline-slot>.rwph-inline-pane-649[data-rwph-inline-inactive="1"],#rwph-inline-slot>.rwph-inline-pane-649[hidden]{display:none!important;}
+        #rwph-inline-slot #rwph-results-panel,#rwph-inline-slot #rwph-results-loading-panel,#rwph-inline-slot #rw-pay-all-panel,#rwph-inline-slot #rwph-xanax-send-status{display:flex;flex-direction:column;align-items:stretch;}
+        #rwph-inline-slot :is(.rwph-results-shell-body,.rwph-results-content-host-v1536,.rwph-floating-panel-body,.rw-pay-all-scroll,.rw-pay-all-wizard-stage,.rw-pay-all-wizard-page){height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;max-width:100%!important;min-width:0!important;}
+        #rwph-inline-slot .rwph-results-content-host-v1536{display:block!important;width:100%!important;flex:1 1 auto!important;}
+        #rwph-inline-slot .rwph-results-shell-body{display:block!important;width:100%!important;flex:1 1 auto!important;}
+        #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-scroll{display:block!important;width:100%!important;flex:1 1 auto!important;}
+        #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-wizard-stage{width:100%!important;max-width:100%!important;transform:none!important;}
+        #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-wizard-page{display:flex!important;flex-direction:column!important;width:100%!important;min-height:0!important;justify-content:flex-start!important;}
+        #rwph-inline-slot #rwph-sidebar-workspace{display:grid!important;grid-template-rows:auto auto!important;min-width:0!important;}
+        #rwph-inline-slot #rwph-sidebar-layout{height:auto!important;max-height:none!important;min-height:0!important;}
+        #rwph-inline-slot #rwph-sidebar-content{min-height:0!important;height:auto!important;max-height:none!important;overflow:visible!important;}
+        #rwph-inline-slot :is(.rw-resize-handle,.rwph-sidebar-resize,#rwph-sidebar-edge-resizer,#rwph-sidebar-expand,#rwph-sidebar-minimize,#rwph-sidebar-layout-reset,.rwph-fit-control-v1491,#rw-admin-default-setup,#rw-restore-default-panel-positions,[data-rwph-sidebar-tab="adminsetup"]){display:none!important;}
+        #rwph-inline-slot :is(img,table,iframe){max-width:100%;}
+        @media(max-width:680px){#rwph-inline-slot #rwph-sidebar-layout{grid-template-columns:48px minmax(0,1fr)!important;}#rwph-inline-slot #rwph-sidebar-content{width:100%!important;min-width:0!important;}}
+      `;
+      document.head.appendChild(st);
+    }
+    if(!document.body){document.addEventListener('DOMContentLoaded',rwphInline649Install,{once:true});return;}
+    if(rwphInline649.observer)return;
+    rwphInline649.observer=new MutationObserver(records=>{
+      if(!records.some(r=>r.type==='childList'&&(r.addedNodes.length||r.removedNodes.length)))return;
+      if(rwphInline649.active && rwphInline649.slot && !rwphInline649.slot.isConnected){
+        // Repair before the next paint when Torn replaces its React content.
+        rwphInline649Sync();
       }
-      #rwph-inline-slot #rw-results-panel .rw-body{height:auto!important;max-height:none!important;overflow:visible!important;}
-      #rwph-inline-slot .rwph-results-shell-body iframe{max-width:100%!important;}
-      #rwph-inline-slot :is(img,table,iframe){max-width:100%;}
-      #rwph-inline-slot :is(#rwph-results-panel,#rw-results-panel,.rw-results-panel,#rw-pay-all-panel,#rwph-xanax-send-status){
-        display:flex!important;flex-direction:column!important;align-items:stretch!important;
-        width:100%!important;max-width:100%!important;min-width:0!important;
-        height:auto!important;max-height:none!important;overflow:visible!important;
-        margin:0!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;
-      }
-      #rwph-inline-slot :is(#rwph-results-panel,#rw-results-panel,.rw-results-panel,#rw-pay-all-panel,#rwph-xanax-send-status) > :is(.rwph-panel-head,.rw-head,.rw-pay-all-head,.rwph-secondary-head-v1529,.rwph-unified-header-v1596){
-        flex:0 0 auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;
-      }
-      #rwph-inline-slot :is(#rwph-results-panel,#rw-results-panel,.rw-results-panel,#rw-pay-all-panel,#rwph-xanax-send-status) > :is(.rw-body,.rwph-panel-body,.rwph-results-shell-body,.rwph-secondary-body-v1529,.rw-pay-all-scroll,.rwph-xanax-scroll,.rwph-unified-body-v1596){
-        display:block!important;flex:1 1 auto!important;min-height:0!important;height:auto!important;max-height:none!important;overflow:visible!important;
-      }
-      #rwph-inline-slot #rwph-results-panel .rwph-results-shell-body,
-      #rwph-inline-slot #rwph-results-panel .rwph-results-content-host-v1536,
-      #rwph-inline-slot #rw-results-panel .rw-body,
-      #rwph-inline-slot .rw-results-panel .rw-body{
-        display:block!important;width:100%!important;max-width:100%!important;
-        height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;
-      }
-      #rwph-inline-slot #rw-pay-all-panel > .rw-pay-all-scroll,
-      #rwph-inline-slot #rwph-xanax-send-status > .rwph-xanax-scroll{
-        display:block!important;width:100%!important;max-width:100%!important;
-        height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;
-      }
-      #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-wizard-stage,
-      #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-wizard-page,
-      #rwph-inline-slot #rwph-xanax-send-status .rwph-xanax-body,
-      #rwph-inline-slot #rwph-xanax-send-status .rwph-xanax-step,
-      #rwph-inline-slot #rwph-xanax-send-status .rwph-xanax-page{
-        display:block!important;transform:none!important;width:100%!important;max-width:100%!important;
-        height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;
-      }
-      #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-wizard-page{
-        display:flex!important;flex-direction:column!important;justify-content:flex-start!important;
-      }
-      #rwph-inline-slot .rwph-unified-layout-v1593 > .rwph-unified-part-v1596{
-        zoom:var(--rwph-ui-scale,1)!important;width:100%!important;max-width:100%!important;min-width:0!important;
-      }
-      #rwph-inline-slot .rwph-unified-layout-v1593 > .rwph-unified-body-v1596{
-        overflow:visible!important;height:auto!important;max-height:none!important;
-      }
-      #rwph-inline-slot .rwph-inline-back{cursor:pointer;}
-      @media(max-width:680px){
-        #rwph-inline-slot #rwph-sidebar-layout{grid-template-columns:48px minmax(0,1fr)!important;}
-        #rwph-inline-slot #rwph-sidebar-content{width:100%!important;min-width:0!important;}
-      }
-    `;
-    (document.head||document.documentElement).appendChild(style);
-  }
-  function rwphInlineInstall(){
-    if(!document.body || !document.head){document.addEventListener('DOMContentLoaded',rwphInlineInstall,{once:true});return;}
-    if(rwphInlineState.observer)return;
-    rwphInlineCss();
-    rwphInlineState.observer=new MutationObserver(records=>{
-      let found=false;
-      for(const record of records){
-        if(record.type!=='childList')continue;
-        if(record.addedNodes?.length || record.removedNodes?.length){found=true;break;}
-      }
-      if(!found)return;
-      // MutationObserver callbacks run before paint: restore detached inline
-      // content synchronously, not after a 40 ms timer (visible flicker).
-      if(rwphInlineState.slot && !rwphInlineState.slot.isConnected && rwphInlineState.active
-         && rwphInlineState.slot.contains(rwphInlineState.active)){
-        try{rwphInlineEnsureSlot(rwphInlineMode(rwphInlineState.active));}
-        catch(e){console.warn('RWPH inline host restore:',e);}
-      }
-      rwphInlineQueue();
+      if(!rwphInline649.queued){rwphInline649.queued=true;queueMicrotask(()=>{rwphInline649.queued=false;rwphInline649Sync();});}
     });
-    rwphInlineState.observer.observe(document.body,{childList:true,subtree:true});
-    for(const e of ['popstate','hashchange','pageshow'])window.addEventListener(e,rwphInlineQueue);
-    rwphInlineQueue();
+    rwphInline649.observer.observe(document.body,{childList:true,subtree:true});
+    window.addEventListener('popstate',rwphInline649Sync);
+    window.addEventListener('hashchange',rwphInline649Sync);
   }
-  // Transient notification popups do not belong in the inline editions.
-  // Errors/warnings without an existing status field are shown in the panel's
-  // own flow, not as floating overlays or modals.
-  function rwphInlineMessage(message,mode='info'){
-    if(!['warn','warning','error'].includes(mode))return;
-    const slot=rwphInlineState.slot;
-    if(!slot?.isConnected || !rwphInlineState.active)return;
-    let line=slot.querySelector(':scope > .rwph-inline-message');
-    if(!line){line=document.createElement('div');line.className='rwph-inline-message';line.setAttribute('role','status');slot.appendChild(line);}
-    line.dataset.kind=mode==='error'?'error':'warn';
-    line.textContent=String(message||'');
-  }
+  rwphInline649Install();
 
 
   // v1.1.639: Keep verified Owner sessions across reloads/panel refreshes (signed Worker token, hard 30-minute expiry).
@@ -1266,8 +1070,12 @@
   }
 
   function rwphShowToast(message, mode = "info", title = "RWPH Info", options = null) {
-    if(RWPH_INLINE_EDITION){
-      rwphInlineMessage(message,mode);
+    if(RWPH_INLINE_649){
+      if(['warn','warning','error'].includes(mode)){
+        const slot=rwphInline649.slot;
+        if(slot?.isConnected){let box=slot.querySelector(':scope > .rwph-inline-status');if(!box){box=document.createElement('div');box.className='rwph-inline-status';slot.appendChild(box);}
+          box.setAttribute('role','status');box.textContent=String(message||'');}
+      }
       return null;
     }
     try {
@@ -1499,21 +1307,11 @@
   }
 
   function rwphToastPanelInfo(statusEl, message, mode = "info", title = "RWPH Info", readyText = "Ready.") {
-    if(RWPH_INLINE_EDITION){
-      if(rwphCanWriteStatusText(statusEl)) statusEl.textContent=String(message||readyText);
-      else rwphInlineMessage(message,mode);
-      return;
-    }
     rwphShowToast(message, mode, title);
     rwphSetStatusReadyText(statusEl, readyText);
   }
 
   function rwphToastPanelError(statusEl, message, title = "RWPH Error", readyText = "Ready.") {
-    if(RWPH_INLINE_EDITION){
-      if(rwphCanWriteStatusText(statusEl))statusEl.textContent=String(message||readyText);
-      else rwphInlineMessage(message,'error');
-      return;
-    }
     rwphShowToast(message, "error", title);
     rwphSetStatusReadyText(statusEl, readyText);
   }
@@ -2850,7 +2648,7 @@
   }
 
   function rwphApplyPanelGeometry(panel, saved, { normalized = false } = {}) {
-    if (RWPH_INLINE_EDITION) return false;
+    if(RWPH_INLINE_649)return false;
     if (!panel || !saved) return false;
     const { minWidth, minHeight } = rwphPanelMinimumLayoutSize(panel);
     const viewport = rwphPanelViewportV1606();
@@ -2912,7 +2710,7 @@
   }
 
   function rwphSavePersonalPanelGeometryV1599(panel) {
-    if (RWPH_INLINE_EDITION) return false;
+    if(RWPH_INLINE_649)return false;
     if (!panel?.isConnected || !panel.id || panel.dataset?.rwphDefaultSetupPreview === "1") return false;
     if (panel.id === "rwph-default-setup-controller") return false;
     const templateKey = rwphWizardPageLayoutKeyV1600(panel);
@@ -2960,7 +2758,7 @@
   }
 
   function rwphApplyPanelLayout(panel) {
-    if (RWPH_INLINE_EDITION) return;
+    if (RWPH_INLINE_649) return;
     if (!panel || !panel.id || panel.dataset?.rwphDefaultSetupPreview === "1") return;
     // Always restore the user's latest move/resize first, even if the backend is slow.
     if (rwphApplyPersonalPanelLayoutV1599(panel)) return;
@@ -2990,7 +2788,7 @@
     const percent = Math.max(RWPH_CONTENT_SIZE_MIN_V1597,
       Math.min(RWPH_CONTENT_SIZE_MAX_V1597, Math.round((Number.isFinite(amount) ? amount : 100) / 5) * 5));
     GM_setValue(RWPH_CONTENT_SIZE_KEY_V1597, percent);
-    document.querySelectorAll('.rwph-unified-layout-v1593, .rwph-inline-pane').forEach((panel) => {
+    document.querySelectorAll('.rwph-unified-layout-v1593,.rwph-inline-pane-649').forEach((panel) => {
       if (panel instanceof HTMLElement) rwphApplyUnifiedPanelContentScaleV1594(panel);
     });
     document.querySelectorAll('#rwph-user-content-size-value').forEach((el) => {
@@ -3015,7 +2813,6 @@
   }
 
   async function rwphRestorePublishedPanelPositionsV1597() {
-    if (RWPH_INLINE_EDITION) return;
     // Clear BOTH devices so panels reopened later cannot resurrect prior user overrides.
     // This deliberately leaves Theme / Colours and Content Size settings untouched.
     GM_setValue(RWPH_PERSONAL_PANEL_LAYOUTS_KEY_V1599, JSON.stringify({ pc: {}, mobile: {} }));
@@ -3094,7 +2891,7 @@
     return templateKey;
   }
   function rwphSetWizardLayoutPageV1600(panel, page, { setupPreview = false } = {}) {
-    if (RWPH_INLINE_EDITION) { if (panel) panel.dataset.rwphWizardPage = page; return true; }
+    if(RWPH_INLINE_649){if(panel)panel.dataset.rwphWizardPage=page;return true;}
     if (!panel?.isConnected) return false;
     const key = rwphWizardPageLayoutKeyV1600(panel, page);
     if (!key || key === panel.id) return false;
@@ -3823,7 +3620,7 @@
   }
 
   function rwphOpenDefaultSetupPanel(adminKey) {
-    if (RWPH_INLINE_EDITION) return;
+    if(RWPH_INLINE_649)return;
     rwphCloseDefaultSetupPanel();
     rwphEnsureFloatingPanelCss();
     const panel = document.createElement("section");
@@ -8512,6 +8309,7 @@
   }
 
   function rwphApplyResultsShellDefaultGeometry(panel, mode = "loading") {
+    if(RWPH_INLINE_649)return;
     if (!panel) return;
     const cfg = rwphResultsShellConfig(mode);
     const coarse = !!window.matchMedia?.("(max-width: 760px), (pointer: coarse)")?.matches;
@@ -8544,6 +8342,7 @@
     const cfg = rwphResultsShellConfig(mode);
     const oldId = panel.id;
     panel.id = cfg.id;
+    if(RWPH_INLINE_649)rwphInline649StylePanel(panel);
     panel.dataset.rwphResultsMode = cfg.mode;
     panel.dataset.rwphUiGeneration = "v1.1.562";
     panel.classList.add("rwph-floating-panel", "rwph-results-shell-v1534");
@@ -9320,6 +9119,12 @@
     htmlNode.appendChild(bodyNode);
     shadow.appendChild(htmlNode);
 
+    if(RWPH_INLINE_649){
+      const inlineStyle=document.createElement('style');
+      inlineStyle.textContent=':host{display:block!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important}html,body{height:auto!important;min-height:0!important;max-height:none!important;width:100%!important;overflow:visible!important}body{margin:0!important}.app{width:100%!important;max-width:100%!important;min-height:0!important}';
+      shadow.appendChild(inlineStyle);
+    }
+
     tab.rwphShadowRoot = shadow;
     tab.rwphDocument = rwphResultsPanelDocumentAdapter(tab);
     tab.rwphSourceHtml = String(sourceHtml || "");
@@ -9373,7 +9178,7 @@
       </div>
     `;
 
-    (document.body || document.documentElement).appendChild(panel);
+    rwphInline649Mount(panel);
     const contentHost = panel.querySelector(".rwph-results-content-host-v1536");
     const closeBtn = panel.querySelector(".rwph-results-shell-close");
 
@@ -11423,7 +11228,7 @@
     btn.setAttribute("aria-label", "Close");
     btn.setAttribute("title", "Close");
     try {
-      panel.style.setProperty("position", "fixed", "important");
+      if(!RWPH_INLINE_649)panel.style.setProperty("position", "fixed", "important");
       const forced = {
         position: "absolute",
         top: "8px",
@@ -11717,7 +11522,7 @@
     const wrap = document.createElement("div");
     wrap.innerHTML = renderPayAllCopyPanelHtml(safeRows);
     const panel = wrap.firstElementChild;
-    document.body.appendChild(panel);
+    rwphInline649Mount(panel);
     panel.hidden = false;
     panel.dataset.payAllTotal = String(safeRows.length);
     panel.dataset.rwphWizardPage = 'warning';
@@ -12291,8 +12096,9 @@
         border:1px solid var(--rwph-theme-line2,rgba(233,189,78,.68));background:var(--rwph-theme-bg,#0d0f11);color:var(--rwph-theme-text,#f4f5f6);
         font:12px Inter,Segoe UI,Arial,sans-serif;line-height:1.45;text-align:left;box-shadow:var(--rwph-theme-shadow,0 20px 58px rgba(0,0,0,.46));
       `;
-      document.body.appendChild(box);
+      rwphInline649Mount(box);
     }
+    if(box.parentElement!==rwphInline649.slot)rwphInline649Mount(box);
 
     box.dataset.rwphPaymentError = isError ? "1" : "0";
     box.style.setProperty("display", "flex", "important");
@@ -13447,7 +13253,7 @@
   }
 
   function rwphAttachUnifiedPanelEngineV1593(panel, handleSelector = '.rw-head') {
-    if (RWPH_INLINE_EDITION) return;
+    if(RWPH_INLINE_649)return;
     if (!panel) return;
     if (panel.dataset.rwphUnifiedLayoutReady === '1') {
       rwphMarkWidthDrivenPanelPartsV1596(panel,handleSelector);
@@ -13619,7 +13425,11 @@
   }
 
   function rwphEnablePanelMoveResize(panel, handleSelector = ".rw-head") {
-    if (RWPH_INLINE_EDITION) { rwphInlineHandlePanel(panel); return; }
+    if(RWPH_INLINE_649){
+      if(panel?.id==='rw-payout-helper' && RWPH_INLINE_SIDEBAR_649)return;
+      if(panel && !panel.closest('#rwph-sidebar-workspace') && !panel.closest('#rwph-inline-slot'))rwphInline649Mount(panel);
+      return;
+    }
     if (!panel) return;
     try {
       rwphEnsureThreeColourThemeSystem();
@@ -13974,6 +13784,7 @@
     rwphAttachPhoneMainTabsViewportSync(panel);
     rwphMakeHelpPanelCardsDropdowns(panel);
     rwphEnablePanelMoveResize(panel);
+    if(RWPH_INLINE_649)rwphInline649LegacyResults(panel);
     const lockedResultsPanel = document.getElementById("rw-results-panel");
     rwphEnablePanelMoveResize(lockedResultsPanel);
     attachMoveLauncherButton();
@@ -15022,6 +14833,7 @@
     panel.querySelector("#rw-close")?.addEventListener("click", closePanel);
     try { rwphMakeHelpPanelCardsDropdowns(panel); } catch (e) { console.warn("RWPH Help layout:", e); }
     rwphEnablePanelMoveResize(panel);
+    if(RWPH_INLINE_649)rwphInline649LegacyResults(panel);
     const mainResultsPanel = document.getElementById("rw-results-panel");
     rwphEnablePanelMoveResize(mainResultsPanel);
     attachMoveLauncherButton();
@@ -15436,7 +15248,8 @@
             resultsPanel.style.visibility = "visible";
             resultsPanel.style.opacity = "1";
             resultsPanel.scrollTop = 0;
-            rwphFitPanelToViewportV1491(resultsPanel);
+            if(RWPH_INLINE_649)rwphInline649Activate(resultsPanel);
+            else rwphFitPanelToViewportV1491(resultsPanel);
           }
           rwphToastPanelInfo(status, isPointsMode
             ? `${rwphAdvancedCalculationSystemLabel(lastSummary?.calculationSystem || calculationSystem)} done${Number(result.cachedReport?.cacheId || lastSummary?.cachedReportId || 0) ? " · cached" : ""}. ${lastRows.length} members. War ${Number(lastSummary.totalWarHits || 0)}, assists ${Number(lastSummary.totalAssists || 0)}, outside ${Number(lastSummary.totalOutsideHits || 0)}, retals ${Number(lastSummary.totalRetaliationHits || 0)}, points ${Number(lastSummary.totalPoints || lastSummary.totalWeight || 0).toFixed(2)}. Popup blocked, so results opened in the panel.`
@@ -15539,7 +15352,8 @@
 
     const panel = document.createElement("div");
     panel.id = "rw-payout-helper";
-    document.body.appendChild(panel);
+    if(RWPH_INLINE_SIDEBAR_649)document.body.appendChild(panel);
+    else rwphInline649Mount(panel);
     rwphSetPanelOpenState(true);
     setLauncherOpenState(true);
     rwphApplyPanelLayout(panel);
@@ -15566,8 +15380,7 @@
     if (options && options.openTutorial) setTimeout(() => rwphOpenTutorialInPanel(panel), 140);
   }
 
-  rwphInlineInstall();
-  // Inline edition has no admin positioning wizard or published geometry fetch.
+  // Inline: no published floating geometry or automatic Admin default setup.
   const rwphDefaultSetupResumed = false;
   rwphInstallPageNavigationAutoClose();
   rwphInstallLauncherNavObserver();
