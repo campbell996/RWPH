@@ -2,8 +2,8 @@
 // @name         Ranked War Payout Helper — Inline UI
 // @namespace    RankedWarPayoutHelper.InlineUI
 // @author       Evil_Panda_420
-// @version      1.1.646
-// @description  Inline Torn page panels: one RWPH view at a time, Items and Faction Controls payment wizards, no floating panel geometry.
+// @version      1.1.648
+// @description  Inline Torn page panels: stable inline workspace, full inline Results and payment wizards, no floating panel geometry.
 // @license      Copyright BackFromTheDead_Gaming Campbell. All Rights Reserved. Personal use only. Redistribution, resale, or modified reposting is not permitted without permission.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
@@ -22,14 +22,14 @@
   // handlers remain the existing RWPH code. No personal/admin geometry state.
   const RWPH_INLINE_EDITION = true;
   const RWPH_INLINE_SIDEBAR = false;
-  const rwphInlineState = { active:null, history:[], observer:null, scheduled:false, anchorRef:null, anchorMode:'', anchorAfter:true, anchorCheckedAt:0 };
+  const rwphInlineState = { active:null, slot:null, history:[], observer:null, scheduled:false, anchorRef:null, anchorMode:'', anchorAfter:true, anchorCheckedAt:0 };
   const RWPH_INLINE_NORMAL_PANELS = new Set([
     'rw-payout-helper','rwph-basic-calculations-panel','rwph-advanced-calculations-panel',
     'rwph-results-loading-panel','rwph-results-panel','rwph-newsletter-panel',
     'rwph-newsletter-member-stats-panel','rwph-member-management-panel',
     'rwph-saved-reports-panel','rwph-layout-theme-panel','rwph-logo-picker-panel',
     'rwph-licence-info-panel','rwph-xanax-send-status','rw-pay-all-panel',
-    'rw-wrong-payment-panel','rwph-info-popup-panel-live'
+    'rw-wrong-payment-panel'
   ]);
   function rwphInlineIsWizard(el) {
     return el?.id === 'rwph-xanax-send-status' || el?.id === 'rw-pay-all-panel';
@@ -117,8 +117,16 @@
   function rwphInlineEnsureSlot(mode='faction') {
     if(!document.body)return null;
     const slotId='rwph-inline-slot';
-    let slot=document.getElementById(slotId);
-    if(!slot){slot=document.createElement('section');slot.id=slotId;slot.setAttribute('aria-label','RWPH inline workspace');}
+    // Keep the actual DOM node across Torn's AJAX/React replacements. A disconnected
+    // slot still owns its live RWPH panel and event listeners. querySelector alone
+    // would lose it and turn a routine page update into an empty workspace.
+    let slot=rwphInlineState.slot;
+    if(!slot || slot.ownerDocument!==document){
+      slot=document.getElementById(slotId);
+      if(!slot){slot=document.createElement('section');slot.id=slotId;slot.setAttribute('aria-label','RWPH inline workspace');}
+      rwphInlineState.slot=slot;
+    }
+    if(!slot.isConnected){rwphInlineState.anchorRef=null;rwphInlineState.anchorCheckedAt=0;}
     slot.dataset.rwphInlineMode=mode;
     if (slot.isConnected && rwphInlineState.anchorRef?.isConnected && rwphInlineState.anchorMode===mode) {
       const nextToAnchor=rwphInlineState.anchorAfter
@@ -150,27 +158,31 @@
   }
   function rwphInlineNormalize(panel) {
     if(!panel)return;
-    panel.classList.remove('rwph-unified-layout-v1593');
     panel.classList.add('rwph-inline-pane');
+    panel.classList.add('rwph-unified-layout-v1593');
     panel.dataset.rwphInlinePane='1';
+    rwphInstallWidthDrivenPanelStylesV1596();
+    rwphMarkWidthDrivenPanelPartsV1596(panel);
+    rwphApplyUnifiedPanelContentScaleV1594(panel);
     for(const key of ['position','left','top','right','bottom','width','max-width','height','max-height','min-height','transform','margin','inset']) {
       const value={position:'relative',left:'auto',top:'auto',right:'auto',bottom:'auto',width:'100%',
         'max-width':'100%',height:'auto','max-height':'none','min-height':'0px',transform:'none',margin:'0',inset:'auto'}[key];
       panel.style.setProperty(key,value,'important');
     }
     panel.style.setProperty('box-sizing','border-box','important');
+    panel.style.setProperty('overflow','visible','important');
     panel.querySelectorAll(':scope > .rw-resize-handle,:scope > .rwph-sidebar-resize,:scope > [data-rwph-sidebar-resize]')
       .forEach(handle=>handle.remove());
   }
   function rwphInlineActivate(panel) {
-    if(!panel || !panel.isConnected)return;
+    if(!panel)return;
     const previous=rwphInlineState.active;
     if(previous && previous!==panel && previous.isConnected){
       rwphInlineState.history.push(previous);
       if(rwphInlineState.history.length>15)rwphInlineState.history.shift();
     }
     const slot=rwphInlineEnsureSlot(rwphInlineMode(panel));
-    if(!slot)return;
+    if(!slot || !slot.isConnected)return;
     Array.from(slot.children).forEach(child=>{
       if(child===panel)return;
       if(!child.dataset?.rwphInlinePane)return;
@@ -214,20 +226,47 @@
   }
   function rwphInlineFlush(){
     if(!document.body)return;
+    // Restore the retained slot *before* searching the connected document.
+    // If Torn removed its parent during a load, the whole RWPH panel is still
+    // inside the detached slot and must not be treated as manually closed.
+    let active=rwphInlineState.active;
+    let slot=rwphInlineState.slot;
+    if(slot && !slot.isConnected && active && slot.contains(active)){
+      rwphInlineEnsureSlot(rwphInlineMode(active));
+    }
     const ids=RWPH_INLINE_SIDEBAR
       ? ['rwph-sidebar-workspace','rwph-xanax-send-status','rw-pay-all-panel','rw-wrong-payment-panel']
       : Array.from(RWPH_INLINE_NORMAL_PANELS);
     for(const id of ids){const panel=document.getElementById(id);if(panel)rwphInlineHandlePanel(panel);}
-    const active=rwphInlineState.active;
+    active=rwphInlineState.active;
+    slot=rwphInlineState.slot;
     if(active && !active.isConnected){
-      rwphInlineState.active=null;
-      const prior=rwphInlineState.history.reverse().find(el=>el?.isConnected);
-      rwphInlineState.history=[];
-      if(prior)rwphInlineActivate(prior);
+      if(slot?.contains(active)){
+        // A Torn re-render detached the host. Never clear active/history here.
+        rwphInlineEnsureSlot(rwphInlineMode(active));
+      }else{
+        // RWPH intentionally removed its panel; keep the inline host visible
+        // while a replacement/loading panel is being created.
+        rwphInlineState.active=null;
+        const prior=rwphInlineState.history.reverse().find(el=>el?.isConnected);
+        rwphInlineState.history=[];
+        if(prior)rwphInlineActivate(prior);
+      }
     }
-    if(active?.isConnected && active.dataset.rwphInlinePane==='1')rwphInlineEnsureSlot(rwphInlineMode(active));
-    const slot=document.getElementById('rwph-inline-slot');
-    if(slot)slot.hidden=!Array.from(slot.children).some(el=>el.dataset?.rwphInlinePane==='1' && el.style.display!=='none');
+    active=rwphInlineState.active;
+    if(active && active.dataset.rwphInlinePane==='1'){
+      rwphInlineEnsureSlot(rwphInlineMode(active));
+      if(active.isConnected && !active.hidden && active.style.display==='none'){
+        // RWPH's asynchronous status refresh may overwrite display temporarily.
+        active.style.setProperty('display',active.dataset.rwphInlineDisplay||'flex','important');
+      }
+    }
+    slot=rwphInlineState.slot;
+    if(!slot)return;
+    const panes=Array.from(slot.children).filter(el=>el.dataset?.rwphInlinePane==='1');
+    const visible=panes.some(el=>el===rwphInlineState.active && !el.hidden && el.style.display!=='none');
+    // Never hide a still-mounted host simply because Torn is loading data.
+    slot.hidden=!(visible || rwphInlineState.active || panes.length);
   }
   function rwphInlineQueue(){
     if(rwphInlineState.scheduled)return;
@@ -240,6 +279,12 @@
     style.textContent=`
       #rwph-inline-slot{display:block;position:relative;box-sizing:border-box;width:100%;max-width:100%;min-width:0;clear:both;margin:5px 0 14px;z-index:2;grid-column:1/-1;flex:1 1 100%;}
       #rwph-inline-slot[hidden]{display:none!important;}
+      #rwph-inline-slot>.rwph-inline-message{display:block;box-sizing:border-box;width:100%;
+         margin:7px 0;padding:9px 12px;border:1px solid var(--rwph-theme-outline,#777);
+         border-radius:6px;background:var(--rwph-theme-panel,#262a31);color:inherit;
+         font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;}
+      #rwph-inline-slot>.rwph-inline-message[data-kind="error"]{border-left:4px solid #d65a59;}
+      #rwph-inline-slot>.rwph-inline-message[data-kind="warn"]{border-left:4px solid #e3b560;}
       #rwph-inline-slot>.rwph-inline-pane{position:relative!important;box-sizing:border-box!important;min-width:0!important;max-width:100%!important;width:100%!important;height:auto!important;max-height:none!important;min-height:0!important;transform:none!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;float:none!important;overflow:visible!important;}
       #rwph-inline-slot>.rwph-inline-pane[aria-hidden="true"]{display:none!important;}
       #rwph-inline-slot .rw-resize-handle,#rwph-inline-slot [data-rwph-sidebar-resize],#rwph-inline-slot #rwph-sidebar-edge-resizer,
@@ -263,6 +308,47 @@
       #rwph-inline-slot #rw-results-panel .rw-body{height:auto!important;max-height:none!important;overflow:visible!important;}
       #rwph-inline-slot .rwph-results-shell-body iframe{max-width:100%!important;}
       #rwph-inline-slot :is(img,table,iframe){max-width:100%;}
+      #rwph-inline-slot :is(#rwph-results-panel,#rw-results-panel,.rw-results-panel,#rw-pay-all-panel,#rwph-xanax-send-status){
+        display:flex!important;flex-direction:column!important;align-items:stretch!important;
+        width:100%!important;max-width:100%!important;min-width:0!important;
+        height:auto!important;max-height:none!important;overflow:visible!important;
+        margin:0!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;
+      }
+      #rwph-inline-slot :is(#rwph-results-panel,#rw-results-panel,.rw-results-panel,#rw-pay-all-panel,#rwph-xanax-send-status) > :is(.rwph-panel-head,.rw-head,.rw-pay-all-head,.rwph-secondary-head-v1529,.rwph-unified-header-v1596){
+        flex:0 0 auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;
+      }
+      #rwph-inline-slot :is(#rwph-results-panel,#rw-results-panel,.rw-results-panel,#rw-pay-all-panel,#rwph-xanax-send-status) > :is(.rw-body,.rwph-panel-body,.rwph-results-shell-body,.rwph-secondary-body-v1529,.rw-pay-all-scroll,.rwph-xanax-scroll,.rwph-unified-body-v1596){
+        display:block!important;flex:1 1 auto!important;min-height:0!important;height:auto!important;max-height:none!important;overflow:visible!important;
+      }
+      #rwph-inline-slot #rwph-results-panel .rwph-results-shell-body,
+      #rwph-inline-slot #rwph-results-panel .rwph-results-content-host-v1536,
+      #rwph-inline-slot #rw-results-panel .rw-body,
+      #rwph-inline-slot .rw-results-panel .rw-body{
+        display:block!important;width:100%!important;max-width:100%!important;
+        height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;
+      }
+      #rwph-inline-slot #rw-pay-all-panel > .rw-pay-all-scroll,
+      #rwph-inline-slot #rwph-xanax-send-status > .rwph-xanax-scroll{
+        display:block!important;width:100%!important;max-width:100%!important;
+        height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;
+      }
+      #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-wizard-stage,
+      #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-wizard-page,
+      #rwph-inline-slot #rwph-xanax-send-status .rwph-xanax-body,
+      #rwph-inline-slot #rwph-xanax-send-status .rwph-xanax-step,
+      #rwph-inline-slot #rwph-xanax-send-status .rwph-xanax-page{
+        display:block!important;transform:none!important;width:100%!important;max-width:100%!important;
+        height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;
+      }
+      #rwph-inline-slot #rw-pay-all-panel .rw-pay-all-wizard-page{
+        display:flex!important;flex-direction:column!important;justify-content:flex-start!important;
+      }
+      #rwph-inline-slot .rwph-unified-layout-v1593 > .rwph-unified-part-v1596{
+        zoom:var(--rwph-ui-scale,1)!important;width:100%!important;max-width:100%!important;min-width:0!important;
+      }
+      #rwph-inline-slot .rwph-unified-layout-v1593 > .rwph-unified-body-v1596{
+        overflow:visible!important;height:auto!important;max-height:none!important;
+      }
       #rwph-inline-slot .rwph-inline-back{cursor:pointer;}
       @media(max-width:680px){
         #rwph-inline-slot #rwph-sidebar-layout{grid-template-columns:48px minmax(0,1fr)!important;}
@@ -281,11 +367,31 @@
         if(record.type!=='childList')continue;
         if(record.addedNodes?.length || record.removedNodes?.length){found=true;break;}
       }
-      if(found)rwphInlineQueue();
+      if(!found)return;
+      // MutationObserver callbacks run before paint: restore detached inline
+      // content synchronously, not after a 40 ms timer (visible flicker).
+      if(rwphInlineState.slot && !rwphInlineState.slot.isConnected && rwphInlineState.active
+         && rwphInlineState.slot.contains(rwphInlineState.active)){
+        try{rwphInlineEnsureSlot(rwphInlineMode(rwphInlineState.active));}
+        catch(e){console.warn('RWPH inline host restore:',e);}
+      }
+      rwphInlineQueue();
     });
     rwphInlineState.observer.observe(document.body,{childList:true,subtree:true});
     for(const e of ['popstate','hashchange','pageshow'])window.addEventListener(e,rwphInlineQueue);
     rwphInlineQueue();
+  }
+  // Transient notification popups do not belong in the inline editions.
+  // Errors/warnings without an existing status field are shown in the panel's
+  // own flow, not as floating overlays or modals.
+  function rwphInlineMessage(message,mode='info'){
+    if(!['warn','warning','error'].includes(mode))return;
+    const slot=rwphInlineState.slot;
+    if(!slot?.isConnected || !rwphInlineState.active)return;
+    let line=slot.querySelector(':scope > .rwph-inline-message');
+    if(!line){line=document.createElement('div');line.className='rwph-inline-message';line.setAttribute('role','status');slot.appendChild(line);}
+    line.dataset.kind=mode==='error'?'error':'warn';
+    line.textContent=String(message||'');
   }
 
 
@@ -1160,6 +1266,10 @@
   }
 
   function rwphShowToast(message, mode = "info", title = "RWPH Info", options = null) {
+    if(RWPH_INLINE_EDITION){
+      rwphInlineMessage(message,mode);
+      return null;
+    }
     try {
       rwphEnsureInfoPopupStyle();
       const safeMode = ["info", "warn", "error"].includes(mode) ? mode : "info";
@@ -1389,11 +1499,21 @@
   }
 
   function rwphToastPanelInfo(statusEl, message, mode = "info", title = "RWPH Info", readyText = "Ready.") {
+    if(RWPH_INLINE_EDITION){
+      if(rwphCanWriteStatusText(statusEl)) statusEl.textContent=String(message||readyText);
+      else rwphInlineMessage(message,mode);
+      return;
+    }
     rwphShowToast(message, mode, title);
     rwphSetStatusReadyText(statusEl, readyText);
   }
 
   function rwphToastPanelError(statusEl, message, title = "RWPH Error", readyText = "Ready.") {
+    if(RWPH_INLINE_EDITION){
+      if(rwphCanWriteStatusText(statusEl))statusEl.textContent=String(message||readyText);
+      else rwphInlineMessage(message,'error');
+      return;
+    }
     rwphShowToast(message, "error", title);
     rwphSetStatusReadyText(statusEl, readyText);
   }
@@ -2870,7 +2990,7 @@
     const percent = Math.max(RWPH_CONTENT_SIZE_MIN_V1597,
       Math.min(RWPH_CONTENT_SIZE_MAX_V1597, Math.round((Number.isFinite(amount) ? amount : 100) / 5) * 5));
     GM_setValue(RWPH_CONTENT_SIZE_KEY_V1597, percent);
-    document.querySelectorAll('.rwph-unified-layout-v1593').forEach((panel) => {
+    document.querySelectorAll('.rwph-unified-layout-v1593, .rwph-inline-pane').forEach((panel) => {
       if (panel instanceof HTMLElement) rwphApplyUnifiedPanelContentScaleV1594(panel);
     });
     document.querySelectorAll('#rwph-user-content-size-value').forEach((el) => {
